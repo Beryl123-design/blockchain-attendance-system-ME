@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
@@ -8,14 +8,16 @@ import { Clock, FileText, Search, Shield, User } from "lucide-react"
 
 export function OTPAccessHistory() {
   const [searchTerm, setSearchTerm] = useState("")
+  const [otpHistory, setOtpHistory] = useState<any[]>([])
+  const [nowTimestamp, setNowTimestamp] = useState<number>(0)
 
-  // Get OTP history from localStorage
-  const getOtpHistory = () => {
+  useEffect(() => {
     const history = JSON.parse(localStorage.getItem("sentPayrollOtps") || "[]")
-    return history.sort((a: any, b: any) => new Date(b.sentDate).getTime() - new Date(a.sentDate).getTime())
-  }
-
-  const otpHistory = getOtpHistory()
+    setOtpHistory(
+      history.sort((a: any, b: any) => new Date(b.sentDate).getTime() - new Date(a.sentDate).getTime()),
+    )
+    setNowTimestamp(Date.now())
+  }, [])
 
   // Filter history based on search term
   const filteredHistory = otpHistory.filter((item: any) => {
@@ -35,7 +37,7 @@ export function OTPAccessHistory() {
 
   // Check if OTP is expired
   const isExpired = (expiresAt: string) => {
-    return new Date() > new Date(expiresAt)
+    return nowTimestamp > 0 && nowTimestamp > new Date(expiresAt).getTime()
   }
 
   return (

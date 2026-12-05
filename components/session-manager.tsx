@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 
 export function SessionManager() {
   const router = useRouter()
-  const [lastActivity, setLastActivity] = useState<number>(Date.now())
+  const [lastActivity, setLastActivity] = useState<number>(0)
   const inactivityTimeout = 30 * 60 * 1000 // 30 minutes
 
   // Track user activity
@@ -13,6 +13,7 @@ export function SessionManager() {
     const updateActivity = () => {
       setLastActivity(Date.now())
     }
+    updateActivity()
 
     // Listen for user activity events
     window.addEventListener("mousemove", updateActivity)

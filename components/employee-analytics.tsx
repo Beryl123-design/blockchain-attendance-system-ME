@@ -39,28 +39,27 @@ export function EmployeeAnalytics() {
     setAttendanceRecords(storedRecords)
   }, [])
 
-  // Generate weekly attendance data
+  // Generate deterministic weekly attendance data (avoids SSR/client hydration mismatch)
   const generateWeeklyData = () => {
-    const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    return days.map((day) => {
-      // In a real app, filter records for this day
-      // For demo, generate random data
-      return {
-        day,
-        workHours: 7 + Math.random() * 3,
-        breakTime: Math.random() * 60,
-      }
-    })
+    return [
+      { day: "Mon", workHours: 8.2, breakTime: 45 },
+      { day: "Tue", workHours: 8.5, breakTime: 40 },
+      { day: "Wed", workHours: 7.9, breakTime: 50 },
+      { day: "Thu", workHours: 8.8, breakTime: 35 },
+      { day: "Fri", workHours: 8.1, breakTime: 45 },
+      { day: "Sat", workHours: 0, breakTime: 0 },
+      { day: "Sun", workHours: 0, breakTime: 0 },
+    ]
   }
 
-  // Generate monthly attendance data
+  // Generate deterministic monthly attendance data
   const generateMonthlyData = () => {
-    return Array.from({ length: 4 }, (_, i) => ({
-      week: `Week ${i + 1}`,
-      onTime: Math.floor(Math.random() * 3) + 3,
-      late: Math.floor(Math.random() * 2),
-      absent: Math.floor(Math.random() * 1),
-    }))
+    return [
+      { week: "Week 1", onTime: 5, late: 0, absent: 0 },
+      { week: "Week 2", onTime: 4, late: 1, absent: 0 },
+      { week: "Week 3", onTime: 5, late: 0, absent: 0 },
+      { week: "Week 4", onTime: 4, late: 1, absent: 0 },
+    ]
   }
 
   // Calculate metrics from real data

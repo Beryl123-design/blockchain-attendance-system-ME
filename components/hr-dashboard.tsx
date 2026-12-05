@@ -79,8 +79,9 @@ export default function HRDashboard() {
   const [activeTab, setActiveTab] = useState("dashboard")
   const [activeDashboardTab, setActiveDashboardTab] = useState("overview")
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const userEmail = localStorage.getItem("userEmail") || "hr@example.com"
-  const userName = localStorage.getItem("userName") || ""
+  const [userEmail, setUserEmail] = useState("hr@example.com")
+  const [userName, setUserName] = useState("")
+  const [users, setUsers] = useState<any[]>([])
   const userInitials =
     userName
       .split(" ")
@@ -102,6 +103,11 @@ export default function HRDashboard() {
   const [showNewHires, setShowNewHires] = useState(false)
   const [showAttendanceDetails, setShowAttendanceDetails] = useState(false)
 
+  useEffect(() => {
+    setUserEmail(localStorage.getItem("userEmail") || "hr@example.com")
+    setUserName(localStorage.getItem("userName") || "")
+  }, [])
+
   // Function to check if user is checked in
   const checkUserCheckedInStatus = () => {
     const attendanceHistory = JSON.parse(localStorage.getItem("attendanceHistory") || "[]")
@@ -121,6 +127,7 @@ export default function HRDashboard() {
     }
 
     const existingUsers = JSON.parse(localStorage.getItem("users") || "[]")
+    setUsers(existingUsers)
     setUserCount(existingUsers.length)
 
     // Calculate new hires (users added in the last 30 days)
@@ -170,6 +177,7 @@ export default function HRDashboard() {
     // Set up interval to refresh activities
     const intervalId = setInterval(() => {
       const updatedUsers = JSON.parse(localStorage.getItem("users") || "[]")
+      setUsers(updatedUsers)
       setUserCount(updatedUsers.length)
 
       // Refresh team attendance
@@ -198,12 +206,14 @@ export default function HRDashboard() {
     return () => clearInterval(intervalId)
   }, [userEmail, userName])
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     // Record sign out activity
     recordActivity("User logout", `${userName} signed out`)
 
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {})
     localStorage.removeItem("userRole")
     localStorage.removeItem("userEmail")
+    localStorage.removeItem("userName")
     router.push("/")
   }
 
@@ -648,7 +658,7 @@ export default function HRDashboard() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {JSON.parse(localStorage.getItem("users") || "[]").map((user: any) => (
+                {users.map((user: any) => (
                   <TableRow key={user.id}>
                     <TableCell className="font-medium">{user.name}</TableCell>
                     <TableCell>{user.department}</TableCell>
@@ -759,7 +769,7 @@ export default function HRDashboard() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {JSON.parse(localStorage.getItem("users") || "[]")
+                {users
                   .filter((user: any) => {
                     const thirtyDaysAgo = new Date()
                     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)

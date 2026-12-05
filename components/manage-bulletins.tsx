@@ -139,7 +139,9 @@ export function ManageBulletins() {
                       Delete
                     </Button>
                   </div>
-                  <CardDescription>Posted on {new Date(bulletin.date).toLocaleDateString()}</CardDescription>
+                  <CardDescription suppressHydrationWarning>
+                    Posted on {new Date(bulletin.date).toLocaleDateString()}
+                  </CardDescription>
                 </CardHeader>
                 <CardContent>
                   <p className="text-sm text-muted-foreground">{bulletin.content}</p>

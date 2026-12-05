@@ -54,16 +54,22 @@ export default function SupervisorDashboard() {
   const [isCheckedIn, setIsCheckedIn] = useState(false)
   const [showCheckInReminder, setShowCheckInReminder] = useState(false)
 
-  // Get user info from localStorage
-  const userEmail = localStorage.getItem("userEmail") || ""
-  const userName = localStorage.getItem("userName") || ""
-  const userDepartment = localStorage.getItem("userDepartment") || ""
+  // Get user info from localStorage safely after mount
+  const [userEmail, setUserEmail] = useState("")
+  const [userName, setUserName] = useState("")
+  const [userDepartment, setUserDepartment] = useState("")
   const userInitials =
     userName
       .split(" ")
       .map((n) => n[0])
       .join("")
       .toUpperCase() || userEmail.charAt(0).toUpperCase()
+
+  useEffect(() => {
+    setUserEmail(localStorage.getItem("userEmail") || "")
+    setUserName(localStorage.getItem("userName") || "")
+    setUserDepartment(localStorage.getItem("userDepartment") || "")
+  }, [])
 
   // Function to refresh activities
   const refreshActivities = () => {
@@ -152,11 +158,14 @@ export default function SupervisorDashboard() {
     return () => clearInterval(intervalId)
   }, [userEmail, userName, userDepartment, can])
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     // Record sign out activity
     recordActivity("Supervisor logout", `${userName} signed out`)
 
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {})
     localStorage.removeItem("userRole")
+    localStorage.removeItem("userEmail")
+    localStorage.removeItem("userName")
     router.push("/")
   }
 

@@ -34,12 +34,29 @@ export function TimeTracking({ employeeRole }: TimeTrackingProps) {
   const [showBreakWarning, setShowBreakWarning] = useState(false)
   const [currentRecordId, setCurrentRecordId] = useState<string | null>(null)
 
-  // Get user info from localStorage
-  const userEmail = localStorage.getItem("userEmail") || ""
-  const userName = localStorage.getItem("userName") || ""
-  const userDepartment = localStorage.getItem("userDepartment") || ""
-  const userJobTitle = localStorage.getItem("userJobTitle") || ""
-  const userId = localStorage.getItem("userId") || ""
+  // Get user info and current date safely after mount to avoid SSR/hydration mismatch
+  const [userEmail, setUserEmail] = useState("")
+  const [userName, setUserName] = useState("")
+  const [userDepartment, setUserDepartment] = useState("")
+  const [userJobTitle, setUserJobTitle] = useState("")
+  const [userId, setUserId] = useState("")
+  const [currentDateLabel, setCurrentDateLabel] = useState("")
+
+  useEffect(() => {
+    setUserEmail(localStorage.getItem("userEmail") || "")
+    setUserName(localStorage.getItem("userName") || "")
+    setUserDepartment(localStorage.getItem("userDepartment") || "")
+    setUserJobTitle(localStorage.getItem("userJobTitle") || "")
+    setUserId(localStorage.getItem("userId") || "")
+    setCurrentDateLabel(
+      new Date().toLocaleDateString("en-US", {
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      }),
+    )
+  }, [])
 
   // Grace period in minutes based on role
   const gracePeriodsInMinutes = {
@@ -359,14 +376,7 @@ export function TimeTracking({ employeeRole }: TimeTrackingProps) {
         <div className="flex items-center justify-between">
           <div>
             <CardTitle className="text-navy">Time Tracking</CardTitle>
-            <CardDescription>
-              {new Date().toLocaleDateString("en-US", {
-                weekday: "long",
-                year: "numeric",
-                month: "long",
-                day: "numeric",
-              })}
-            </CardDescription>
+            <CardDescription>{currentDateLabel}</CardDescription>
           </div>
           {getStatusBadge()}
         </div>

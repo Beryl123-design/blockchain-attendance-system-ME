@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
 // Mock data for the attendance graph
@@ -49,6 +50,16 @@ const data = [
 ]
 
 export function AttendanceGraph() {
+  const [mounted, setMounted] = useState(false)
+
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+
+  if (!mounted) {
+    return <div className="h-full w-full" />
+  }
+
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data}>

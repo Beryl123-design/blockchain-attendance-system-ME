@@ -76,15 +76,20 @@ export default function EmployeeDashboard() {
   const [isCheckedIn, setIsCheckedIn] = useState(false)
   const [showCheckInReminder, setShowCheckInReminder] = useState(false)
 
-  // Get user info from localStorage
-  const userEmail = localStorage.getItem("userEmail") || ""
-  const userName = localStorage.getItem("userName") || ""
+  // Get user info from localStorage safely after mount
+  const [userEmail, setUserEmail] = useState("")
+  const [userName, setUserName] = useState("")
   const userInitials =
     userName
       .split(" ")
       .map((n) => n[0])
       .join("")
       .toUpperCase() || userEmail.charAt(0).toUpperCase()
+
+  useEffect(() => {
+    setUserEmail(localStorage.getItem("userEmail") || "")
+    setUserName(localStorage.getItem("userName") || "")
+  }, [])
 
   // Function to refresh activities
   const refreshActivities = () => {
@@ -168,11 +173,14 @@ export default function EmployeeDashboard() {
     }
   }, [userSettings.display.darkMode])
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     // Record sign out activity
     recordActivity("User logout", `${userName} signed out`)
 
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {})
     localStorage.removeItem("userRole")
+    localStorage.removeItem("userEmail")
+    localStorage.removeItem("userName")
     router.push("/")
   }
 

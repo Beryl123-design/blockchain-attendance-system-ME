@@ -42,50 +42,16 @@ const MOCK_USERS = [
 // Authentication endpoints
 export async function login(email: string, password: string) {
   try {
-    // Always use mock implementation in v0.dev
-    if (USE_MOCK) {
-      // Simulate network delay
-      await new Promise((resolve) => setTimeout(resolve, 800))
-
-      // Debug logging
-      console.log("Login attempt:", { email, password })
-      console.log(
-        "Available users:",
-        MOCK_USERS.map((u) => ({ email: u.email, password: u.password })),
-      )
-
-      // Case insensitive email comparison
-      const user = MOCK_USERS.find((u) => u.email.toLowerCase() === email.toLowerCase())
-
-      if (!user) {
-        console.log("User not found")
-        throw new Error("Invalid email or password")
-      }
-
-      if (user.password !== password) {
-        console.log("Password mismatch")
-        throw new Error("Invalid email or password")
-      }
-
-      console.log("Login successful:", user)
-      return {
-        user: {
-          id: user.id,
-          email: user.email,
-          role: user.role,
-          name: user.name,
-          department: user.department,
-          jobTitle: user.jobTitle,
-        },
-      }
-    }
-
     // First, get a CSRF token
-    const csrfResponse = await fetch("/api/csrf")
+    const csrfResponse = await fetch("/api/csrf", { credentials: "include" })
+    if (!csrfResponse.ok) {
+      throw new Error("Failed to initialize authentication session")
+    }
     const { csrfToken } = await csrfResponse.json()
 
     const response = await fetch("/api/auth", {
       method: "POST",
+      credentials: "include",
       headers: {
         "Content-Type": "application/json",
         "X-CSRF-Token": csrfToken,
@@ -94,8 +60,8 @@ export async function login(email: string, password: string) {
     })
 
     if (!response.ok) {
-      const error = await response.json()
-      throw new Error(error.error || "Authentication failed")
+      const error = await response.json().catch(() => ({}))
+      throw new Error(error.error || "Invalid email or password")
     }
 
     return await response.json()
@@ -107,19 +73,13 @@ export async function login(email: string, password: string) {
 
 export async function logout() {
   try {
-    // Always use mock implementation in v0.dev
-    if (USE_MOCK) {
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      return { success: true }
-    }
-
-    const response = await fetch(`${API_BASE_URL}/auth/logout`, {
+    const response = await fetch("/api/auth/logout", {
       method: "POST",
       credentials: "include",
     })
 
     if (!response.ok) {
-      const error = await response.json()
+      const error = await response.json().catch(() => ({}))
       throw new Error(error.message || "Logout failed")
     }
 

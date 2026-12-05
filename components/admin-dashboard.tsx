@@ -90,12 +90,14 @@ export default function AdminDashboard() {
   const [showAlert, setShowAlert] = useState(false)
   const [settingsChanged, setSettingsChanged] = useState(false)
   const [settings, setSettings] = useState<AdminSettings>(defaultSettings)
-  const userRole = localStorage.getItem("userRole") // Example, replace with your actual auth logic
+  const [userRole, setUserRole] = useState<string | null>(null)
   const userDepartment = "Example Department" // Example, replace with your actual auth logic
   const [presentCount, setPresentCount] = useState(0)
+  const [users, setUsers] = useState<any[]>([])
+  const [todayAttendees, setTodayAttendees] = useState<any[]>([])
   const [recentActivities, setRecentActivities] = useState<any[]>([])
-  const userEmail = localStorage.getItem("userEmail") || ""
-  const userName = localStorage.getItem("userName") || ""
+  const [userEmail, setUserEmail] = useState("")
+  const [userName, setUserName] = useState("")
   const userInitials =
     userName
       .split(" ")
@@ -109,8 +111,11 @@ export default function AdminDashboard() {
     const today = new Date().toISOString().split("T")[0]
     const teamAttendance = JSON.parse(localStorage.getItem("teamAttendance") || "{}")
     const todayAttendance = teamAttendance[today] || { attendees: [] }
+    const storedUsers = JSON.parse(localStorage.getItem("users") || "[]")
 
-    // Update the present count in the cards
+    // Update the present count and cached lists
+    setUsers(storedUsers)
+    setTodayAttendees(todayAttendance.attendees)
     setPresentCount(todayAttendance.attendees.length)
   }
 
@@ -122,6 +127,10 @@ export default function AdminDashboard() {
 
   // Load settings from localStorage on component mount
   useEffect(() => {
+    setUserRole(localStorage.getItem("userRole"))
+    setUserEmail(localStorage.getItem("userEmail") || "")
+    setUserName(localStorage.getItem("userName") || "")
+
     const savedSettings = localStorage.getItem("adminSettings")
     if (savedSettings) {
       setSettings(JSON.parse(savedSettings))
@@ -142,11 +151,14 @@ export default function AdminDashboard() {
     return () => clearInterval(intervalId)
   }, [])
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     // Record sign out activity
     recordActivity("Admin logout", `${userName} signed out`)
 
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {})
     localStorage.removeItem("userRole")
+    localStorage.removeItem("userEmail")
+    localStorage.removeItem("userName")
     router.push("/")
   }
 
@@ -641,9 +653,7 @@ export default function AdminDashboard() {
                           <CardTitle className="text-sm font-medium text-navy">Total Employees</CardTitle>
                         </CardHeader>
                         <CardContent>
-                          <div className="text-2xl font-bold text-navy">
-                            {JSON.parse(localStorage.getItem("users") || "[]").length}
-                          </div>
+                          <div className="text-2xl font-bold text-navy">{users.length}</div>
                         </CardContent>
                       </Card>
                       <Card
@@ -677,7 +687,7 @@ export default function AdminDashboard() {
                         </CardHeader>
                         <CardContent>
                           <div className="text-2xl font-bold text-navy">
-                            {JSON.parse(localStorage.getItem("users") || "[]").length - presentCount - 2}
+                            {Math.max(0, users.length - presentCount - 2)}
                           </div>
                         </CardContent>
                       </Card>
@@ -727,7 +737,7 @@ export default function AdminDashboard() {
                               <TableBody>
                                 {showEmployeeList === "total" && (
                                   <>
-                                    {JSON.parse(localStorage.getItem("users") || "[]").map((user: any) => (
+                                    {users.map((user: any) => (
                                       <TableRow key={user.id}>
                                         <TableCell className="font-medium">{user.name}</TableCell>
                                         <TableCell>{user.department}</TableCell>
@@ -740,22 +750,16 @@ export default function AdminDashboard() {
                                 )}
                                 {showEmployeeList === "present" && (
                                   <>
-                                    {(() => {
-                                      const today = new Date().toISOString().split("T")[0]
-                                      const teamAttendance = JSON.parse(localStorage.getItem("teamAttendance") || "{}")
-                                      const todayAttendance = teamAttendance[today] || { attendees: [] }
-
-                                      return todayAttendance.attendees.map((attendee: any) => (
-                                        <TableRow key={attendee.email}>
-                                          <TableCell className="font-medium">{attendee.name}</TableCell>
-                                          <TableCell>{attendee.department}</TableCell>
-                                          <TableCell>
-                                            <Badge className="text-green-800 bg-green-100">Present</Badge>
-                                          </TableCell>
-                                          <TableCell>{new Date(attendee.checkInTime).toLocaleTimeString()}</TableCell>
-                                        </TableRow>
-                                      ))
-                                    })()}
+                                    {todayAttendees.map((attendee: any) => (
+                                      <TableRow key={attendee.email}>
+                                        <TableCell className="font-medium">{attendee.name}</TableCell>
+                                        <TableCell>{attendee.department}</TableCell>
+                                        <TableCell>
+                                          <Badge className="text-green-800 bg-green-100">Present</Badge>
+                                        </TableCell>
+                                        <TableCell>{new Date(attendee.checkInTime).toLocaleTimeString()}</TableCell>
+                                      </TableRow>
+                                    ))}
                                   </>
                                 )}
                                 {showEmployeeList === "leave" && (
@@ -779,15 +783,8 @@ export default function AdminDashboard() {
                                 {showEmployeeList === "absent" && (
                                   <>
                                     {(() => {
-                                      const users = JSON.parse(localStorage.getItem("users") || "[]")
-                                      const today = new Date().toISOString().split("T")[0]
-                                      const teamAttendance = JSON.parse(localStorage.getItem("teamAttendance") || "{}")
-                                      const todayAttendance = teamAttendance[today] || { attendees: [] }
+                                      const presentEmails = todayAttendees.map((a: any) => a.email)
 
-                                      // Get emails of present users
-                                      const presentEmails = todayAttendance.attendees.map((a: any) => a.email)
-
-                                      // Filter users who are not present and not on leave
                                       const absentUsers = users.filter(
                                         (user: any) =>
                                           !presentEmails.includes(user.email) &&

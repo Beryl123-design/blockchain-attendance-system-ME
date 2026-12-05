@@ -1,4 +1,4 @@
-import { cookies } from "next/headers"
+import { cookies, headers } from "next/headers"
 import type { ResponseCookie } from "next/dist/compiled/@edge-runtime/cookies"
 
 // Define constants directly in this file instead of importing them
@@ -15,20 +15,29 @@ type AuthData = {
   expiresAt: number
 }
 
-export function setAuthCookie(authData: AuthData, rememberMe = false): void {
+async function isHttpsRequest(): Promise<boolean> {
+  const reqHeaders = await headers()
+  const proto = reqHeaders.get("x-forwarded-proto")
+  return proto === "https" || process.env.NODE_ENV === "production"
+}
+
+export async function setAuthCookie(authData: AuthData, rememberMe = false): Promise<void> {
+  const isHttps = await isHttpsRequest()
   const cookieOptions: Partial<ResponseCookie> = {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
+    secure: isHttps,
+    sameSite: isHttps ? "none" : "lax",
     maxAge: rememberMe ? EXTENDED_SESSION_EXPIRY : DEFAULT_SESSION_EXPIRY,
     path: "/",
   }
 
-  cookies().set(AUTH_COOKIE_NAME, JSON.stringify(authData), cookieOptions)
+  const cookieStore = await cookies()
+  cookieStore.set(AUTH_COOKIE_NAME, JSON.stringify(authData), cookieOptions)
 }
 
-export function getAuthCookie(): AuthData | null {
-  const cookie = cookies().get(AUTH_COOKIE_NAME)
+export async function getAuthCookie(): Promise<AuthData | null> {
+  const cookieStore = await cookies()
+  const cookie = cookieStore.get(AUTH_COOKIE_NAME)
 
   if (!cookie) {
     return null
@@ -49,11 +58,12 @@ export function getAuthCookie(): AuthData | null {
   }
 }
 
-export function removeAuthCookie(): void {
-  cookies().delete(AUTH_COOKIE_NAME)
+export async function removeAuthCookie(): Promise<void> {
+  const cookieStore = await cookies()
+  cookieStore.delete(AUTH_COOKIE_NAME)
 }
 
-export function refreshAuthCookie(authData: AuthData, rememberMe = false): void {
+export async function refreshAuthCookie(authData: AuthData, rememberMe = false): Promise<void> {
   // Update the expiration time
   const expiryTime = rememberMe
     ? Date.now() + EXTENDED_SESSION_EXPIRY * 1000
@@ -64,7 +74,7 @@ export function refreshAuthCookie(authData: AuthData, rememberMe = false): void 
     expiresAt: expiryTime,
   }
 
-  setAuthCookie(updatedAuthData, rememberMe)
+  await setAuthCookie(updatedAuthData, rememberMe)
 }
 
 export function isSessionExpiringSoon(authData: AuthData): boolean {

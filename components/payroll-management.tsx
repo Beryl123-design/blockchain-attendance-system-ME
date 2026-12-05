@@ -558,7 +558,7 @@ HR Department`)
           {payrollStatus === "finalized" && (
             <div className="mt-4 rounded-md bg-green-100 p-3 text-green-800">
               <p className="text-sm font-medium">Payroll has been finalized for {month}.</p>
-              <p className="text-xs mt-1">
+              <p className="text-xs mt-1" suppressHydrationWarning>
                 Finalized on {new Date().toLocaleDateString()} at {new Date().toLocaleTimeString()}
               </p>
             </div>

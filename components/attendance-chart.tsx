@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { Button } from "@/components/ui/button"
 import { format, startOfWeek, endOfWeek, subWeeks, addDays } from "date-fns"
@@ -114,21 +114,18 @@ function generateWeeklyAttendanceData(weeksAgo) {
   return result
 }
 
-// Mock attendance data for each week
-const weeklyAttendanceDetails = {
-  current: generateWeeklyAttendanceData(0),
-  previous: generateWeeklyAttendanceData(1),
-  twoWeeksAgo: generateWeeklyAttendanceData(2),
-  threeWeeksAgo: generateWeeklyAttendanceData(3),
-}
-
 export function AttendanceChart() {
+  const [mounted, setMounted] = useState(false)
   const [selectedWeek, setSelectedWeek] = useState<null | "current" | "previous" | "twoWeeksAgo" | "threeWeeksAgo">(
     null,
   )
   const [selectedDay, setSelectedDay] = useState<string | null>(null)
   const [showDetailsDialog, setShowDetailsDialog] = useState(false)
   const [detailsData, setDetailsData] = useState<any>(null)
+
+  useEffect(() => {
+    setMounted(true)
+  }, [])
 
   const handleWeekClick = (weekIndex: number) => {
     if (weekIndex === 3) {
@@ -142,15 +139,18 @@ export function AttendanceChart() {
     }
   }
 
-  const handleBarClick = (data) => {
+  const handleBarClick = (data: any) => {
     if (data && data.activeLabel && selectedWeek) {
       setSelectedDay(data.activeLabel)
+
+      const weeksAgo =
+        selectedWeek === "current" ? 0 : selectedWeek === "previous" ? 1 : selectedWeek === "twoWeeksAgo" ? 2 : 3
 
       // Prepare the data for the dialog
       const dialogData = {
         week: selectedWeek,
         day: data.activeLabel,
-        attendanceData: weeklyAttendanceDetails[selectedWeek],
+        attendanceData: generateWeeklyAttendanceData(weeksAgo),
       }
 
       setDetailsData(dialogData)
@@ -193,6 +193,10 @@ export function AttendanceChart() {
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
+  }
+
+  if (!mounted) {
+    return <div className="h-[350px] w-full" />
   }
 
   if (selectedWeek) {

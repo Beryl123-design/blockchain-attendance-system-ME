@@ -44,16 +44,7 @@ export default function SignInForm() {
     setRegisterError(null)
   }, [activeTab])
 
-  // Check if user is already logged in
-  useEffect(() => {
-    const userRole = localStorage.getItem("userRole")
-    const userEmail = localStorage.getItem("userEmail")
-
-    if (userRole && userEmail) {
-      // User is already logged in, redirect to dashboard
-      window.location.href = "/dashboard"
-    }
-  }, [])
+  // Clear any stale client-only redirect loops; server session cookie guards /dashboard
 
   const validateLoginForm = () => {
     setLoginError(null)
@@ -121,24 +112,20 @@ export default function SignInForm() {
     return true
   }
 
-  const handleSignIn = async (e: React.FormEvent) => {
-    e.preventDefault()
-
-    if (!validateLoginForm()) {
-      return
-    }
-
+  const performLogin = async (loginEmail: string, loginPassword: string) => {
     setIsLoading(true)
     setLoginError(null)
 
     try {
       // Call the backend API for authentication
-      const response = await login(email, password)
+      const response = await login(loginEmail, loginPassword)
 
       // Store minimal non-sensitive user info in localStorage for UI purposes only
       // Critical auth data is now in HTTP-only cookies
       localStorage.setItem("userName", response.user.name)
       localStorage.setItem("userEmail", response.user.email)
+      localStorage.setItem("userRole", response.user.role)
+      localStorage.setItem("userId", response.user.id)
 
       toast({
         title: "Login Successful",
@@ -158,6 +145,16 @@ export default function SignInForm() {
     } finally {
       setIsLoading(false)
     }
+  }
+
+  const handleSignIn = async (e: React.FormEvent) => {
+    e.preventDefault()
+
+    if (!validateLoginForm()) {
+      return
+    }
+
+    await performLogin(email, password)
   }
 
   const handleRegister = async (e: React.FormEvent) => {
@@ -215,23 +212,7 @@ export default function SignInForm() {
   const handleDemoLogin = (demoEmail: string, demoPassword: string) => {
     setEmail(demoEmail)
     setPassword(demoPassword)
-
-    // Use a more reliable method to submit the form
-    const form = document.getElementById("login-form") as HTMLFormElement
-    if (form) {
-      // Use the FormData API to set the values
-      const formData = new FormData(form)
-      formData.set("email", demoEmail)
-      formData.set("password", demoPassword)
-
-      // Dispatch a submit event
-      const submitEvent = new Event("submit", {
-        bubbles: true,
-        cancelable: true,
-      })
-
-      form.dispatchEvent(submitEvent)
-    }
+    void performLogin(demoEmail, demoPassword)
   }
 
   return (
@@ -329,9 +310,11 @@ export default function SignInForm() {
                         <p className="text-xs text-gray-500">admin@example.com / admin123</p>
                       </div>
                       <Button
+                        type="button"
                         variant="outline"
                         size="sm"
                         className="h-8"
+                        disabled={isLoading}
                         onClick={() => handleDemoLogin("admin@example.com", "admin123")}
                       >
                         Use
@@ -343,9 +326,11 @@ export default function SignInForm() {
                         <p className="text-xs text-gray-500">employee@example.com / employee123</p>
                       </div>
                       <Button
+                        type="button"
                         variant="outline"
                         size="sm"
                         className="h-8"
+                        disabled={isLoading}
                         onClick={() => handleDemoLogin("employee@example.com", "employee123")}
                       >
                         Use
@@ -357,9 +342,11 @@ export default function SignInForm() {
                         <p className="text-xs text-gray-500">hr@example.com / hr123</p>
                       </div>
                       <Button
+                        type="button"
                         variant="outline"
                         size="sm"
                         className="h-8"
+                        disabled={isLoading}
                         onClick={() => handleDemoLogin("hr@example.com", "hr123")}
                       >
                         Use

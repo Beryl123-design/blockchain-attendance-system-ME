@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -14,6 +14,11 @@ interface PayrollViewerProps {
 
 export function PayrollViewer({ payrollData, payrollMeta, onClose }: PayrollViewerProps) {
   const [isExporting, setIsExporting] = useState(false)
+  const [accessedAt, setAccessedAt] = useState("")
+
+  useEffect(() => {
+    setAccessedAt(new Date().toLocaleString())
+  }, [])
 
   // Format date
   const formatDate = (dateString: string) => {
@@ -64,7 +69,7 @@ export function PayrollViewer({ payrollData, payrollMeta, onClose }: PayrollView
               <FileText className="mr-2" />
               Payroll Data
             </CardTitle>
-            <CardDescription>Securely accessed on {new Date().toLocaleString()}</CardDescription>
+            <CardDescription>{accessedAt ? `Securely accessed on ${accessedAt}` : "Secure access"}</CardDescription>
           </div>
           <div className="flex items-center text-green-600 bg-green-50 px-3 py-1 rounded-full text-sm">
             <Shield className="mr-1 h-4 w-4" />

@@ -18,7 +18,8 @@ export async function authenticateUser(email: string, password: string) {
   }
 
   // Set cookie
-  cookies().set("session", JSON.stringify(session), {
+  const cookieStore = await cookies()
+  cookieStore.set("session", JSON.stringify(session), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     maxAge: 60 * 60 * 24, // 1 day
@@ -30,7 +31,8 @@ export async function authenticateUser(email: string, password: string) {
 }
 
 export async function getCurrentUser() {
-  const sessionCookie = cookies().get("session")
+  const cookieStore = await cookies()
+  const sessionCookie = cookieStore.get("session")
 
   if (!sessionCookie) {
     return null
@@ -52,7 +54,8 @@ export async function getCurrentUser() {
 }
 
 export async function signOut() {
-  cookies().delete("session")
+  const cookieStore = await cookies()
+  cookieStore.delete("session")
 }
 
 export function hasPermission(user: { role: string }, action: string, resource: string) {

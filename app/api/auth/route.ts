@@ -4,14 +4,14 @@ import { setAuthCookie } from "@/lib/auth-cookies"
 import { validateCsrfToken } from "@/lib/csrf"
 import { logAuditEvent } from "@/lib/audit-logger"
 import { isRateLimited } from "@/lib/rate-limiter"
-import { USERS } from "@/lib/users" // Declare the USERS variable
+import { db } from "@/lib/database"
 
 export async function POST(request: NextRequest) {
   // Get IP address for rate limiting
-  const ipAddress = request.ip || request.headers.get("x-forwarded-for") || "unknown"
+  const ipAddress = request.headers.get("x-forwarded-for") || "unknown"
 
-  // Check rate limit: 5 attempts per 15 minutes
-  if (isRateLimited(`login:${ipAddress}`, 5, 15 * 60 * 1000)) {
+  // Check rate limit: 20 attempts per 15 minutes
+  if (isRateLimited(`login:${ipAddress}`, 20, 15 * 60 * 1000)) {
     // Log rate limit exceeded
     await logAuditEvent({
       eventType: "auth:login:rate_limited",
@@ -23,11 +23,11 @@ export async function POST(request: NextRequest) {
   }
 
   // Validate CSRF token
-  if (!validateCsrfToken(request)) {
+  if (!(await validateCsrfToken(request))) {
     // Log failed attempt due to CSRF
     await logAuditEvent({
       eventType: "auth:login:csrf_failure",
-      ipAddress: request.ip || request.headers.get("x-forwarded-for") || undefined,
+      ipAddress,
       userAgent: request.headers.get("user-agent") || undefined,
     })
 
@@ -39,13 +39,13 @@ export async function POST(request: NextRequest) {
     const { email, password } = body
 
     // Find user
-    const user = USERS.find((u) => u.email === email)
+    const user = await db.getUserByEmail(String(email || "").toLowerCase())
 
     // Log login attempt
     await logAuditEvent({
       eventType: "auth:login:attempt",
       userEmail: email,
-      ipAddress: request.ip || request.headers.get("x-forwarded-for") || undefined,
+      ipAddress,
       userAgent: request.headers.get("user-agent") || undefined,
     })
 
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
       await logAuditEvent({
         eventType: "auth:login:failure",
         userEmail: email,
-        ipAddress: request.ip || request.headers.get("x-forwarded-for") || undefined,
+        ipAddress,
         userAgent: request.headers.get("user-agent") || undefined,
         details: { reason: !user ? "user_not_found" : "invalid_password" },
       })
@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Set HTTP-only cookie
-    setAuthCookie(session)
+    await setAuthCookie(session)
 
     // Log successful login
     await logAuditEvent({
@@ -80,7 +80,7 @@ export async function POST(request: NextRequest) {
       userId: user.id,
       userEmail: user.email,
       userRole: user.role,
-      ipAddress: request.ip || request.headers.get("x-forwarded-for") || undefined,
+      ipAddress,
       userAgent: request.headers.get("user-agent") || undefined,
     })
 
@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
     // Log error
     await logAuditEvent({
       eventType: "auth:login:error",
-      ipAddress: request.ip || request.headers.get("x-forwarded-for") || undefined,
+      ipAddress,
       userAgent: request.headers.get("user-agent") || undefined,
       details: { error: error instanceof Error ? error.message : "Unknown error" },
     })
