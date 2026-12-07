@@ -1,1086 +1,732 @@
 "use client"
 
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
-
-import type React from "react"
-
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { useRouter } from "next/navigation"
-import {
-  Bell,
-  Calendar,
-  FileText,
-  Home,
-  LogOut,
-  Menu,
-  PlusCircle,
-  Users,
-  AlertCircle,
-  Shield,
-  User,
-  Settings,
-  ChevronLeft,
-  ChevronRight,
-  Save,
-  RefreshCw,
-  Clock,
-  BarChart2,
-  Activity,
-  Lock,
-} from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Badge } from "@/components/ui/badge"
-import { AttendanceChart } from "@/components/attendance-chart"
-import { UsersList } from "@/components/users-list"
-import { AddUserForm } from "@/components/add-user-form"
-import { AttendanceReport } from "@/components/attendance-report"
-import { IssuesList } from "@/components/issues-list"
-import { ManageBulletins } from "@/components/manage-bulletins"
-import { LeaveManagement } from "@/components/leave-management"
-import { TimeTracking } from "@/components/time-tracking"
-import { AttendanceHistory } from "@/components/attendance-history"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Badge } from "@/components/ui/badge"
+import { Switch } from "@/components/ui/switch"
+import { Label } from "@/components/ui/label"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Separator } from "@/components/ui/separator"
 import { toast } from "@/components/ui/use-toast"
-import { Toaster } from "@/components/ui/toaster"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { ProtectedComponent } from "@/components/protected-component"
-import { Permission } from "@/lib/rbac"
-import { usePermissions } from "@/hooks/use-permissions"
+  LayoutDashboard,
+  Users,
+  Settings,
+  LogOut,
+  UserCheck,
+  UserX,
+  Calendar,
+  AlertTriangle,
+  UserPlus,
+  Bell,
+  FileText,
+  Clock,
+  RefreshCw,
+  Shield,
+  Database,
+  Save,
+  BarChart,
+  UserIcon,
+  ExternalLink,
+} from "lucide-react"
+import { AddUserForm } from "@/components/add-user-form"
+import { UsersList } from "@/components/users-list"
+import { ManageBulletins } from "@/components/manage-bulletins"
+import { IssuesList } from "@/components/issues-list"
+import { LeaveApplications } from "@/components/leave-applications"
+import { AttendanceChart } from "@/components/attendance-chart"
+import { AnalyticsDashboard } from "@/components/analytics-dashboard"
+import { UserProfile } from "@/components/user-profile"
+import { NotificationsPanel } from "@/components/notifications-panel"
+import { BlockchainLedgerCard } from "@/components/blockchain-ledger-card"
+import { useAuth } from "@/components/auth-provider"
+import {
+  getUsers,
+  getAttendanceRecords,
+  getLeaveApplications,
+  getIssues,
+  getAuditLogs,
+  getSettings,
+  saveSettings,
+  createAuditLog,
+  type AppUser,
+  type AttendanceRecord,
+  type LeaveApplication,
+  type AuditLogRecord,
+} from "@/lib/api-client"
 
-// Define the settings interface
 interface AdminSettings {
-  companyName: string
   workStartTime: string
   workEndTime: string
+  lateThreshold: string
+  gracePeriod: string
+  autoClockOut: boolean
+  weekendWork: boolean
+  emailNotifications: boolean
+  smsNotifications: boolean
+  blockchainSync: boolean
+  blockchainNetwork: string
+  backupFrequency: string
+  dataRetention: string
   twoFactorAuth: boolean
-  ipRestrict: boolean
-  blockchainNodeUrl: string
-  smartContractAddress: string
+  ipRestriction: boolean
+  companyName: string
+  companyEmail: string
+  companyAddress: string
 }
 
-// Default settings
-const defaultSettings: AdminSettings = {
-  companyName: "Electricity Company, Ghana. Avenor.",
+const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   workStartTime: "09:00",
   workEndTime: "17:00",
-  twoFactorAuth: false,
-  ipRestrict: false,
-  blockchainNodeUrl: "https://example-node.blockchain.com",
-  smartContractAddress: "0x1234567890abcdef1234567890abcdef12345678",
+  lateThreshold: "15",
+  gracePeriod: "5",
+  autoClockOut: true,
+  weekendWork: false,
+  emailNotifications: true,
+  smsNotifications: false,
+  blockchainSync: true,
+  blockchainNetwork: "sepolia",
+  backupFrequency: "daily",
+  dataRetention: "365",
+  twoFactorAuth: true,
+  ipRestriction: false,
+  companyName: "Blockchain Attendance Systems",
+  companyEmail: "admin@company.com",
+  companyAddress: "123 Innovation Drive, Tech City",
 }
 
-export default function AdminDashboard() {
+export function AdminDashboard() {
   const router = useRouter()
-  const { can } = usePermissions()
-  const [activeTab, setActiveTab] = useState<string>("dashboard")
-  const [activeDashboardTab, setActiveDashboardTab] = useState("overview")
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const { profile, signOutUser } = useAuth()
+  const [activeTab, setActiveTab] = useState("dashboard")
   const [showEmployeeList, setShowEmployeeList] = useState<string | null>(null)
-  const [showAlert, setShowAlert] = useState(false)
-  const [settingsChanged, setSettingsChanged] = useState(false)
-  const [settings, setSettings] = useState<AdminSettings>(defaultSettings)
-  const [userRole, setUserRole] = useState<string | null>(null)
-  const userDepartment = "Example Department" // Example, replace with your actual auth logic
-  const [presentCount, setPresentCount] = useState(0)
-  const [users, setUsers] = useState<any[]>([])
-  const [todayAttendees, setTodayAttendees] = useState<any[]>([])
-  const [recentActivities, setRecentActivities] = useState<any[]>([])
-  const [userEmail, setUserEmail] = useState("")
-  const [userName, setUserName] = useState("")
-  const userInitials =
-    userName
-      .split(" ")
-      .map((n) => n[0])
-      .join("")
-      .toUpperCase() || userEmail.charAt(0).toUpperCase()
+  const [users, setUsers] = useState<AppUser[]>([])
+  const [todayAttendance, setTodayAttendance] = useState<AttendanceRecord[]>([])
+  const [leaveApplications, setLeaveApplications] = useState<LeaveApplication[]>([])
+  const [openIssuesCount, setOpenIssuesCount] = useState(0)
+  const [recentActivities, setRecentActivities] = useState<AuditLogRecord[]>([])
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [isSavingSettings, setIsSavingSettings] = useState(false)
+  const [settings, setSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS)
 
-  // Function to refresh attendance data
-  const refreshAttendanceData = () => {
-    // Load team attendance for today
-    const today = new Date().toISOString().split("T")[0]
-    const teamAttendance = JSON.parse(localStorage.getItem("teamAttendance") || "{}")
-    const todayAttendance = teamAttendance[today] || { attendees: [] }
-    const storedUsers = JSON.parse(localStorage.getItem("users") || "[]")
+  const today = new Date().toISOString().split("T")[0]
 
-    // Update the present count and cached lists
-    setUsers(storedUsers)
-    setTodayAttendees(todayAttendance.attendees)
-    setPresentCount(todayAttendance.attendees.length)
-  }
+  const loadDashboardData = useCallback(async () => {
+    if (!profile) return
+    setIsRefreshing(true)
+    try {
+      const [usersData, attendanceRes, leavesRes, issuesRes, logsData, savedSettings] = await Promise.all([
+        getUsers(profile),
+        getAttendanceRecords({ allUsers: true, date: today }),
+        getLeaveApplications({ allUsers: true }),
+        getIssues({ allUsers: true }),
+        getAuditLogs({ allUsers: true, max: 20 }),
+        getSettings<AdminSettings>("admin", DEFAULT_ADMIN_SETTINGS),
+      ])
 
-  // Function to refresh activities
-  const refreshActivities = () => {
-    const allActivities = JSON.parse(localStorage.getItem("recentActivities") || "[]")
-    setRecentActivities(allActivities.slice(0, 10))
-  }
-
-  // Load settings from localStorage on component mount
-  useEffect(() => {
-    setUserRole(localStorage.getItem("userRole"))
-    setUserEmail(localStorage.getItem("userEmail") || "")
-    setUserName(localStorage.getItem("userName") || "")
-
-    const savedSettings = localStorage.getItem("adminSettings")
-    if (savedSettings) {
-      setSettings(JSON.parse(savedSettings))
+      setUsers(usersData)
+      setTodayAttendance(attendanceRes.records)
+      setLeaveApplications(leavesRes.applications)
+      setOpenIssuesCount(issuesRes.issues.filter((i) => i.status !== "solved" && i.status !== "closed").length)
+      setRecentActivities(logsData)
+      setSettings(savedSettings)
+    } catch (error) {
+      console.error("Failed to load admin dashboard data:", error)
+      toast({
+        title: "Data Sync Error",
+        description: "Unable to load live dashboard metrics. Please try refreshing.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsRefreshing(false)
     }
+  }, [profile, today])
 
-    // Initial load of attendance data
-    refreshAttendanceData()
-
-    // Initial load of activities
-    refreshActivities()
-
-    // Set up interval to refresh data
-    const intervalId = setInterval(() => {
-      refreshAttendanceData()
-      refreshActivities()
-    }, 5000) // Refresh every 5 seconds for more real-time updates
-
-    return () => clearInterval(intervalId)
-  }, [])
+  useEffect(() => {
+    loadDashboardData()
+  }, [loadDashboardData])
 
   const handleSignOut = async () => {
-    // Record sign out activity
-    recordActivity("Admin logout", `${userName} signed out`)
-
-    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {})
-    localStorage.removeItem("userRole")
-    localStorage.removeItem("userEmail")
-    localStorage.removeItem("userName")
-    router.push("/")
-  }
-
-  const handleAlertClick = () => {
-    setShowAlert(true)
-    setTimeout(() => setShowAlert(false), 5000)
-  }
-
-  const toggleSidebar = () => {
-    setSidebarCollapsed(!sidebarCollapsed)
-  }
-
-  // Function to record activity
-  const recordActivity = (type: string, description: string) => {
-    const activities = JSON.parse(localStorage.getItem("recentActivities") || "[]")
-    activities.unshift({
-      id: Date.now().toString(),
-      type,
-      description,
-      timestamp: new Date().toISOString(),
-      userEmail,
-      userName,
-    })
-
-    // Keep only the most recent 100 activities
-    if (activities.length > 100) {
-      activities.pop()
+    if (profile) {
+      await createAuditLog({
+        eventType: "Logout",
+        description: `${profile.name} signed out of the admin portal`,
+        userRole: profile.role,
+        userName: profile.name,
+        userEmail: profile.email,
+      }).catch(() => {})
     }
-
-    localStorage.setItem("recentActivities", JSON.stringify(activities))
-
-    // Immediately refresh activities after recording a new one
-    refreshActivities()
+    await signOutUser()
+    router.replace("/")
   }
 
-  // Handle input changes for text fields
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { id, value } = e.target
-    setSettings((prev) => ({
-      ...prev,
-      [id]: value,
-    }))
-  }
-
-  // Handle checkbox changes
-  const handleCheckboxChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { id, checked } = e.target
-    setSettings((prev) => ({
-      ...prev,
-      [id]: checked,
-    }))
-  }
-
-  // Save settings to localStorage
-  const handleSaveSettings = () => {
-    localStorage.setItem("adminSettings", JSON.stringify(settings))
-    setSettingsChanged(true)
-
-    // Record activity
-    recordActivity("Settings Update", `${userName} updated system settings`)
-
-    // Show success message
-    toast({
-      title: "Settings Saved",
-      description: "Your settings have been saved successfully.",
-    })
-
-    // Reset the success message after 3 seconds
-    setTimeout(() => {
-      setSettingsChanged(false)
-    }, 3000)
-  }
-
-  // Get activity icon based on type
-  const getActivityIcon = (type: string) => {
-    switch (type) {
-      case "User login":
-      case "User logout":
-      case "Admin login":
-        return <User className="w-4 h-4 text-steel-blue" />
-      case "Attendance":
-        return <Clock className="w-4 h-4 text-steel-blue" />
-      case "Leave request":
-        return <Calendar className="w-4 h-4 text-steel-blue" />
-      case "Settings Update":
-        return <Settings className="w-4 h-4 text-steel-blue" />
-      case "System":
-        return <Bell className="w-4 h-4 text-steel-blue" />
-      default:
-        return <FileText className="w-4 h-4 text-steel-blue" />
+  const handleSaveSettings = async () => {
+    setIsSavingSettings(true)
+    try {
+      await saveSettings("admin", "admin", settings)
+      await createAuditLog({
+        eventType: "Settings Updated",
+        description: `${profile?.name || "Admin"} updated system settings`,
+        userRole: profile?.role || "admin",
+        userName: profile?.name,
+        userEmail: profile?.email,
+      })
+      toast({
+        title: "Settings Saved",
+        description: "System settings have been saved to the database.",
+      })
+      loadDashboardData()
+    } catch (error: any) {
+      toast({
+        title: "Failed to Save Settings",
+        description: error?.message || "Could not persist settings.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSavingSettings(false)
     }
   }
 
-  // Unauthorized access component
-  const UnauthorizedAccess = () => (
-    <Card className="border-red-300">
-      <CardHeader>
-        <CardTitle className="flex items-center text-red-600">
-          <Lock className="w-5 h-5 mr-2" />
-          Access Denied
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <p className="text-muted-foreground">
-          You do not have permission to access this feature. Please contact your administrator if you believe this is an
-          error.
-        </p>
-      </CardContent>
-    </Card>
+  const presentUserIds = new Set(todayAttendance.map((r) => r.userId))
+  const activeLeavesToday = leaveApplications.filter(
+    (l) => l.status === "approved" && l.startDate <= today && l.endDate >= today,
   )
+  const onLeaveUserIds = new Set(activeLeavesToday.map((l) => l.userId))
+
+  const presentRecords = todayAttendance
+  const absentUsers = users.filter((u) => !presentUserIds.has(u.uid) && !presentUserIds.has(u.id) && !onLeaveUserIds.has(u.uid))
+  const totalEmployees = users.length
+  const presentCount = presentUserIds.size
+  const onLeaveCount = activeLeavesToday.length
+  const absentCount = Math.max(0, totalEmployees - presentCount - onLeaveCount)
+  const attendanceRate = totalEmployees > 0 ? Math.round((presentCount / totalEmployees) * 100) : 0
+
+  const userName = profile?.name || "Administrator"
+  const userEmail = profile?.email || ""
+
+  const navItems = [
+    { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { id: "analytics", label: "Analytics", icon: BarChart },
+    { id: "users", label: "Users", icon: Users },
+    { id: "add-user", label: "Add User", icon: UserPlus },
+    { id: "leave", label: "Leave Requests", icon: Calendar },
+    { id: "bulletins", label: "Bulletins", icon: Bell },
+    { id: "issues", label: "Issues", icon: AlertTriangle },
+    { id: "profile", label: "My Profile", icon: UserIcon },
+    { id: "settings", label: "Settings", icon: Settings },
+  ]
 
   return (
-    <div className="flex flex-col min-h-screen bg-light-gray">
-      <header className="sticky top-0 z-10 flex items-center h-16 gap-4 px-4 text-white border-b bg-steel-blue md:px-6">
-        <Sheet>
-          <SheetTrigger asChild>
-            <Button variant="outline" size="icon" className="text-white border-white md:hidden hover:bg-steel-blue/80">
-              <Menu className="w-5 h-5" />
-              <span className="sr-only">Toggle navigation menu</span>
-            </Button>
-          </SheetTrigger>
-          <SheetContent side="left" className="w-[85vw] max-w-[300px] bg-navy text-white p-0">
-            <div className="flex items-center h-16 px-4 border-b border-white/10">
-              <h2 className="text-xl font-semibold">Admin Dashboard</h2>
+    <div className="flex min-h-screen bg-slate-50">
+      {/* Sidebar */}
+      <aside className="w-64 bg-white border-r hidden md:flex flex-col">
+        <div className="p-6 border-b">
+          <div className="flex items-center space-x-3">
+            <Avatar className="h-10 w-10 bg-steel-blue text-white">
+              <AvatarFallback className="bg-steel-blue text-white">
+                {userName
+                  .split(" ")
+                  .map((n) => n[0])
+                  .join("")
+                  .slice(0, 2)
+                  .toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0">
+              <p className="font-semibold text-sm truncate">{userName}</p>
+              <p className="text-xs text-muted-foreground truncate">{userEmail}</p>
+              <Badge variant="outline" className="mt-1 text-[10px] bg-blue-50 text-steel-blue border-steel-blue/30">
+                Administrator
+              </Badge>
             </div>
-            <nav className="grid gap-1 p-4 text-lg font-medium">
-              <Button
-                variant="ghost"
-                className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                onClick={() => {
-                  if (typeof setActiveTab === "function") {
-                    setActiveTab("dashboard")
-                  } else {
-                    console.error("setActiveTab is not a function");
-                  }
-                  // Close the sheet when a menu item is clicked on mobile
-                  (document.querySelector("[data-radix-collection-item]") as HTMLElement)?.click()
-                }}
-              >
-                <Home className="w-5 h-5" />
-                Dashboard
-              </Button>
-              <Button
-                variant="ghost"
-                className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                onClick={() => {
-                  setActiveTab("my-attendance");
-                  (document.querySelector("[data-radix-collection-item]") as HTMLElement)?.click()
-                }}
-              >
-                <Clock className="w-5 h-5" />
-                My Attendance
-              </Button>
-
-              <ProtectedComponent requiredPermission={Permission.MANAGE_USERS}>
-                <Button
-                  variant="ghost"
-                  className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                  onClick={() => {
-                    setActiveTab("users"); 
-                    (document.querySelector("[data-radix-collection-item]") as HTMLElement)?.click()
-                  }}
-                >
-                  <Users className="w-5 h-5" />
-                  Users
-                </Button>
-              </ProtectedComponent>
-
-              <ProtectedComponent requiredPermission={Permission.MANAGE_USERS}>
-                <Button
-                  variant="ghost"
-                  className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                  onClick={() => {
-                    setActiveTab("add-user");
-                    (document.querySelector("[data-radix-collection-item]") as HTMLElement)?.click()
-                  }}
-                >
-                  <PlusCircle className="w-5 h-5" />
-                  Add User
-                </Button>
-              </ProtectedComponent>
-
-              <ProtectedComponent requiredPermission={Permission.VIEW_ALL_ATTENDANCE}>
-                <Button
-                  variant="ghost"
-                  className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                  onClick={() => {
-                    setActiveTab("attendance");
-                    (document.querySelector("[data-radix-collection-item]") as HTMLElement)?.click()
-                  }}
-                >
-                  <FileText className="w-5 h-5" />
-                  Attendance Report
-                </Button>
-              </ProtectedComponent>
-
-              <ProtectedComponent requiredPermission={Permission.APPROVE_DEPARTMENT_LEAVE}>
-                <Button
-                  variant="ghost"
-                  className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                  onClick={() => {
-                    setActiveTab("leave");
-                    (document.querySelector("[data-radix-collection-item]") as HTMLElement)?.click()
-                  }}
-                >
-                  <Calendar className="w-5 h-5" />
-                  Leave Applications
-                </Button>
-              </ProtectedComponent>
-
-              <ProtectedComponent requiredPermission={Permission.REPORT_ISSUE}>
-                <Button
-                  variant="ghost"
-                  className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                  onClick={() => {
-                    setActiveTab("issues");
-                    (document.querySelector("[data-radix-collection-item]") as HTMLElement)?.click()
-                  }}
-                >
-                  <AlertCircle className="w-5 h-5" />
-                  Issues
-                </Button>
-              </ProtectedComponent>
-
-              <ProtectedComponent requiredPermission={Permission.MANAGE_BULLETINS}>
-                <Button
-                  variant="ghost"
-                  className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                  onClick={() => {
-                    setActiveTab("bulletins");
-                    (document.querySelector("[data-radix-collection-item]") as HTMLElement)?.click()
-                  }}
-                >
-                  <Shield className="w-5 h-5" />
-                  Manage Bulletins
-                </Button>
-              </ProtectedComponent>
-
-              <Button
-                variant="ghost"
-                className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                onClick={handleAlertClick}
-              >
-                <Bell className="w-5 h-5" />
-                Alerts
-              </Button>
-
-              <ProtectedComponent requiredPermission={Permission.MANAGE_SETTINGS}>
-                <Button
-                  variant="ghost"
-                  className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                  onClick={() => {
-                    setActiveTab("settings");
-                    (document.querySelector("[data-radix-collection-item]") as HTMLElement)?.click()
-                  }}
-                >
-                  <Settings className="w-5 h-5" />
-                  Settings
-                </Button>
-              </ProtectedComponent>
-            </nav>
-          </SheetContent>
-        </Sheet>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="text-white hover:bg-steel-blue/80 md:hidden"
-          onClick={toggleSidebar}
-        >
-          {sidebarCollapsed ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
-        </Button>
-        <div className="flex items-center gap-2">
-          <span className="text-lg font-semibold">{settings.companyName}</span>
+          </div>
         </div>
-        <div className="flex items-center gap-4 ml-auto">
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={handleAlertClick}
-            className="text-white border-white bg-navy hover:bg-navy/80"
-          >
-            <Bell className="w-5 h-5" />
-            <span className="sr-only">Alerts</span>
+
+        <nav className="flex-1 p-4 space-y-1">
+          {navItems.map((item) => {
+            const Icon = item.icon
+            return (
+              <Button
+                key={item.id}
+                variant={activeTab === item.id ? "default" : "ghost"}
+                className={`w-full justify-start ${
+                  activeTab === item.id ? "bg-steel-blue hover:bg-steel-blue/90 text-white" : ""
+                }`}
+                onClick={() => setActiveTab(item.id)}
+              >
+                <Icon className="mr-2 h-4 w-4" />
+                {item.label}
+              </Button>
+            )
+          })}
+        </nav>
+
+        <div className="p-4 border-t">
+          <Button variant="outline" className="w-full justify-start text-red-600 hover:text-red-700" onClick={handleSignOut}>
+            <LogOut className="mr-2 h-4 w-4" />
+            Sign Out
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Avatar className="border-2 border-white cursor-pointer">
-                <AvatarImage src="/placeholder.svg" alt="User" />
-                <AvatarFallback className="text-white bg-navy">{userInitials}</AvatarFallback>
-              </Avatar>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuLabel>Admin Account</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => setActiveTab("profile")}>
-                <User className="w-4 h-4 mr-2" />
-                Profile
-              </DropdownMenuItem>
-              <ProtectedComponent requiredPermission={Permission.MANAGE_SETTINGS}>
-                <DropdownMenuItem onClick={() => setActiveTab("settings")}>
-                  <Settings className="w-4 h-4 mr-2" />
-                  Settings
-                </DropdownMenuItem>
-              </ProtectedComponent>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={handleSignOut}>
-                <LogOut className="w-4 h-4 mr-2" />
-                Sign Out
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
-      </header>
-      <div className="flex flex-1">
-        <aside
-          className={`hidden md:block border-r bg-navy text-white transition-all duration-300 ${
-            sidebarCollapsed ? "w-16" : "w-64"
-          }`}
-        >
-          <div className="flex justify-end p-2">
-            <Button variant="ghost" size="icon" className="text-white hover:bg-navy/80" onClick={toggleSidebar}>
-              {sidebarCollapsed ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="bg-white border-b px-6 py-4 flex items-center justify-between">
+          <div>
+            <h1 className="text-xl font-bold text-steel-blue">
+              {navItems.find((i) => i.id === activeTab)?.label || "Admin Dashboard"}
+            </h1>
+            <p className="text-sm text-muted-foreground">Live workforce management and cryptographic attendance records</p>
+          </div>
+          <div className="flex items-center space-x-3">
+            <Button variant="outline" size="sm" onClick={loadDashboardData} disabled={isRefreshing}>
+              <RefreshCw className={`h-4 w-4 mr-2 ${isRefreshing ? "animate-spin" : ""}`} />
+              Refresh
+            </Button>
+            <NotificationsPanel />
+            <Button variant="ghost" size="sm" className="md:hidden text-red-600" onClick={handleSignOut}>
+              <LogOut className="h-4 w-4" />
             </Button>
           </div>
-          <nav className="grid gap-2 p-4 text-sm font-medium">
+        </header>
+
+        {/* Mobile navigation */}
+        <div className="md:hidden flex overflow-x-auto bg-white border-b px-4 py-2 gap-2">
+          {navItems.map((item) => (
             <Button
-              variant={activeTab === "dashboard" ? "secondary" : "ghost"}
-              className={`justify-start gap-2 ${
-                activeTab === "dashboard" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"
-              }`}
-              onClick={() => setActiveTab("dashboard")}
+              key={item.id}
+              size="sm"
+              variant={activeTab === item.id ? "default" : "outline"}
+              className={activeTab === item.id ? "bg-steel-blue text-white shrink-0" : "shrink-0"}
+              onClick={() => setActiveTab(item.id)}
             >
-              <Home className="w-5 h-5" />
-              {!sidebarCollapsed && <span>Dashboard</span>}
+              {item.label}
             </Button>
-            <Button
-              variant={activeTab === "my-attendance" ? "secondary" : "ghost"}
-              className={`justify-start gap-2 ${
-                activeTab === "my-attendance" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"
-              }`}
-              onClick={() => setActiveTab("my-attendance")}
-            >
-              <Clock className="w-5 h-5" />
-              {!sidebarCollapsed && <span>My Attendance</span>}
-            </Button>
+          ))}
+        </div>
 
-            <ProtectedComponent requiredPermission={Permission.MANAGE_USERS}>
-              <Button
-                variant={activeTab === "users" ? "secondary" : "ghost"}
-                className={`justify-start gap-2 ${
-                  activeTab === "users" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"
-                }`}
-                onClick={() => setActiveTab("users")}
-              >
-                <Users className="w-5 h-5" />
-                {!sidebarCollapsed && <span>Users</span>}
-              </Button>
-            </ProtectedComponent>
+        <main className="flex-1 p-6 space-y-6">
+          {activeTab === "dashboard" && (
+            <>
+              {openIssuesCount > 0 && (
+                <Alert className="border-amber-200 bg-amber-50">
+                  <AlertTriangle className="h-4 w-4 text-amber-600" />
+                  <AlertDescription className="flex items-center justify-between text-amber-800">
+                    <span>
+                      There {openIssuesCount === 1 ? "is 1 open issue" : `are ${openIssuesCount} open issues`} awaiting review.
+                    </span>
+                    <Button variant="outline" size="sm" onClick={() => setActiveTab("issues")}>
+                      View Issues
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              )}
 
-            <ProtectedComponent requiredPermission={Permission.MANAGE_USERS}>
-              <Button
-                variant={activeTab === "add-user" ? "secondary" : "ghost"}
-                className={`justify-start gap-2 ${
-                  activeTab === "add-user" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"
-                }`}
-                onClick={() => setActiveTab("add-user")}
-              >
-                <PlusCircle className="w-5 h-5" />
-                {!sidebarCollapsed && <span>Add User</span>}
-              </Button>
-            </ProtectedComponent>
-
-            <ProtectedComponent requiredPermission={Permission.VIEW_ALL_ATTENDANCE}>
-              <Button
-                variant={activeTab === "attendance" ? "secondary" : "ghost"}
-                className={`justify-start gap-2 ${
-                  activeTab === "attendance" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"
-                }`}
-                onClick={() => setActiveTab("attendance")}
-              >
-                <FileText className="w-5 h-5" />
-                {!sidebarCollapsed && <span>Attendance Report</span>}
-              </Button>
-            </ProtectedComponent>
-
-            <ProtectedComponent requiredPermission={Permission.APPROVE_DEPARTMENT_LEAVE}>
-              <Button
-                variant={activeTab === "leave" ? "secondary" : "ghost"}
-                className={`justify-start gap-2 ${
-                  activeTab === "leave" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"
-                }`}
-                onClick={() => setActiveTab("leave")}
-              >
-                <Calendar className="w-5 h-5" />
-                {!sidebarCollapsed && <span>Leave Applications</span>}
-              </Button>
-            </ProtectedComponent>
-
-            <ProtectedComponent requiredPermission={Permission.REPORT_ISSUE}>
-              <Button
-                variant={activeTab === "issues" ? "secondary" : "ghost"}
-                className={`justify-start gap-2 ${
-                  activeTab === "issues" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"
-                }`}
-                onClick={() => setActiveTab("issues")}
-              >
-                <AlertCircle className="w-5 h-5" />
-                {!sidebarCollapsed && <span>Issues</span>}
-              </Button>
-            </ProtectedComponent>
-
-            <ProtectedComponent requiredPermission={Permission.MANAGE_BULLETINS}>
-              <Button
-                variant={activeTab === "bulletins" ? "secondary" : "ghost"}
-                className={`justify-start gap-2 ${
-                  activeTab === "bulletins" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"
-                }`}
-                onClick={() => setActiveTab("bulletins")}
-              >
-                <Shield className="w-5 h-5" />
-                {!sidebarCollapsed && <span>Manage Bulletins</span>}
-              </Button>
-            </ProtectedComponent>
-
-            <Button
-              variant="ghost"
-              className="justify-start gap-2 text-white hover:bg-navy/80"
-              onClick={handleAlertClick}
-            >
-              <Bell className="w-5 h-5" />
-              {!sidebarCollapsed && <span>Alerts</span>}
-            </Button>
-
-            <ProtectedComponent requiredPermission={Permission.MANAGE_SETTINGS}>
-              <Button
-                variant={activeTab === "settings" ? "secondary" : "ghost"}
-                className={`justify-start gap-2 ${
-                  activeTab === "settings" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"
-                }`}
-                onClick={() => setActiveTab("settings")}
-              >
-                <Settings className="w-5 h-5" />
-                {!sidebarCollapsed && <span>Settings</span>}
-              </Button>
-            </ProtectedComponent>
-          </nav>
-        </aside>
-        <main className="flex-1 p-4 md:p-6">
-          {showAlert && (
-            <Alert className="mb-4 text-white bg-steel-blue">
-              <Bell className="w-4 h-4" />
-              <AlertTitle>System Alert</AlertTitle>
-              <AlertDescription>There are 3 employees with attendance issues this month.</AlertDescription>
-            </Alert>
-          )}
-
-          <div className="grid gap-4">
-            {activeTab === "dashboard" && (
-              <div className="grid gap-4">
-                <div className="flex items-center justify-between">
-                  <h1 className="text-2xl font-bold text-navy">Admin Dashboard</h1>
-                  <Badge variant="outline" className="border-navy text-navy">
-                    Admin
-                  </Badge>
-                </div>
-
-                {/* Dashboard Tabs */}
-                <Tabs defaultValue="overview" value={activeDashboardTab} onValueChange={setActiveDashboardTab}>
-                  <TabsList className="grid w-full grid-cols-3 mb-4">
-                    <TabsTrigger value="overview" className="flex items-center gap-2">
-                      <BarChart2 className="w-4 h-4" />
-                      Overview
-                    </TabsTrigger>
-                    <TabsTrigger value="attendance" className="flex items-center gap-2">
-                      <Clock className="w-4 h-4" />
-                      My Attendance
-                    </TabsTrigger>
-                    <TabsTrigger value="activity" className="flex items-center gap-2">
-                      <Activity className="w-4 h-4" />
-                      Activity
-                    </TabsTrigger>
-                  </TabsList>
-
-                  {/* Overview Tab Content */}
-                  <TabsContent value="overview" className="space-y-4">
-                    {/* Summary Cards - Aligned in a consistent grid */}
-                    <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                      <Card
-                        className="transition-colors cursor-pointer border-steel-blue hover:bg-steel-blue/10"
-                        onClick={() => setShowEmployeeList("total")}
-                      >
-                        <CardHeader className="pb-2">
-                          <CardTitle className="text-sm font-medium text-navy">Total Employees</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="text-2xl font-bold text-navy">{users.length}</div>
-                        </CardContent>
-                      </Card>
-                      <Card
-                        className="transition-colors cursor-pointer border-steel-blue hover:bg-steel-blue/10"
-                        onClick={() => setShowEmployeeList("present")}
-                      >
-                        <CardHeader className="pb-2">
-                          <CardTitle className="text-sm font-medium text-navy">Present Today</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="text-2xl font-bold text-navy">{presentCount}</div>
-                        </CardContent>
-                      </Card>
-                      <Card
-                        className="transition-colors cursor-pointer border-steel-blue hover:bg-steel-blue/10"
-                        onClick={() => setShowEmployeeList("leave")}
-                      >
-                        <CardHeader className="pb-2">
-                          <CardTitle className="text-sm font-medium text-navy">On Leave</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="text-2xl font-bold text-navy">2</div>
-                        </CardContent>
-                      </Card>
-                      <Card
-                        className="transition-colors cursor-pointer border-steel-blue hover:bg-steel-blue/10"
-                        onClick={() => setShowEmployeeList("absent")}
-                      >
-                        <CardHeader className="pb-2">
-                          <CardTitle className="text-sm font-medium text-navy">Absent</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="text-2xl font-bold text-navy">
-                            {Math.max(0, users.length - presentCount - 2)}
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </div>
-
-                    {/* Attendance Chart - Moved up for better visibility */}
-                    <ProtectedComponent
-                      requiredPermission={Permission.VIEW_ALL_ATTENDANCE}
-                      fallback={<UnauthorizedAccess />}
-                    >
-                      <Card className="border-steel-blue">
-                        <CardHeader>
-                          <CardTitle className="text-navy">Attendance Overview</CardTitle>
-                          <CardDescription>Monthly attendance statistics</CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                          <AttendanceChart />
-                        </CardContent>
-                      </Card>
-                    </ProtectedComponent>
-
-                    {/* Employee List Modal */}
-                    {showEmployeeList && (
-                      <Card className="mt-4 border-steel-blue">
-                        <CardHeader className="flex flex-row items-center justify-between">
-                          <CardTitle className="text-navy">
-                            {showEmployeeList === "total" && "All Employees"}
-                            {showEmployeeList === "present" && "Present Employees"}
-                            {showEmployeeList === "leave" && "Employees on Leave"}
-                            {showEmployeeList === "absent" && "Absent Employees"}
-                          </CardTitle>
-                          <Button variant="outline" size="sm" onClick={() => setShowEmployeeList(null)}>
-                            Close
-                          </Button>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="overflow-x-auto border rounded-md">
-                            <Table>
-                              <TableHeader>
-                                <TableRow>
-                                  <TableHead>Employee</TableHead>
-                                  <TableHead>Department</TableHead>
-                                  <TableHead>Status</TableHead>
-                                  {showEmployeeList === "present" && <TableHead>Check-in Time</TableHead>}
-                                </TableRow>
-                              </TableHeader>
-                              <TableBody>
-                                {showEmployeeList === "total" && (
-                                  <>
-                                    {users.map((user: any) => (
-                                      <TableRow key={user.id}>
-                                        <TableCell className="font-medium">{user.name}</TableCell>
-                                        <TableCell>{user.department}</TableCell>
-                                        <TableCell>
-                                          <Badge className="text-green-800 bg-green-100">Active</Badge>
-                                        </TableCell>
-                                      </TableRow>
-                                    ))}
-                                  </>
-                                )}
-                                {showEmployeeList === "present" && (
-                                  <>
-                                    {todayAttendees.map((attendee: any) => (
-                                      <TableRow key={attendee.email}>
-                                        <TableCell className="font-medium">{attendee.name}</TableCell>
-                                        <TableCell>{attendee.department}</TableCell>
-                                        <TableCell>
-                                          <Badge className="text-green-800 bg-green-100">Present</Badge>
-                                        </TableCell>
-                                        <TableCell>{new Date(attendee.checkInTime).toLocaleTimeString()}</TableCell>
-                                      </TableRow>
-                                    ))}
-                                  </>
-                                )}
-                                {showEmployeeList === "leave" && (
-                                  <>
-                                    <TableRow>
-                                      <TableCell className="font-medium">Michael Wilson</TableCell>
-                                      <TableCell>Engineering</TableCell>
-                                      <TableCell>
-                                        <Badge className="text-yellow-800 bg-yellow-100">On Leave</Badge>
-                                      </TableCell>
-                                    </TableRow>
-                                    <TableRow>
-                                      <TableCell className="font-medium">Sarah Brown</TableCell>
-                                      <TableCell>Marketing</TableCell>
-                                      <TableCell>
-                                        <Badge className="text-yellow-800 bg-yellow-100">On Leave</Badge>
-                                      </TableCell>
-                                    </TableRow>
-                                  </>
-                                )}
-                                {showEmployeeList === "absent" && (
-                                  <>
-                                    {(() => {
-                                      const presentEmails = todayAttendees.map((a: any) => a.email)
-
-                                      const absentUsers = users.filter(
-                                        (user: any) =>
-                                          !presentEmails.includes(user.email) &&
-                                          user.name !== "Michael Wilson" &&
-                                          user.name !== "Sarah Brown",
-                                      )
-
-                                      return absentUsers.map((user: any) => (
-                                        <TableRow key={user.id}>
-                                          <TableCell className="font-medium">{user.name}</TableCell>
-                                          <TableCell>{user.department}</TableCell>
-                                          <TableCell>
-                                            <Badge className="text-red-800 bg-red-100">Absent</Badge>
-                                          </TableCell>
-                                        </TableRow>
-                                      ))
-                                    })()}
-                                  </>
-                                )}
-                              </TableBody>
-                            </Table>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    )}
-                  </TabsContent>
-
-                  {/* My Attendance Tab Content */}
-                  <TabsContent value="attendance" className="space-y-4">
-                    <TimeTracking employeeRole="executive" />
-                    <AttendanceHistory />
-                  </TabsContent>
-
-                  {/* Activity Tab Content */}
-                  <TabsContent value="activity" className="space-y-4">
-                    <Card className="border-steel-blue">
-                      <CardHeader className="flex items-center justify-between">
-                        <CardTitle className="text-navy">Recent System Activities</CardTitle>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={refreshActivities}
-                          className="text-steel-blue border-steel-blue hover:bg-steel-blue/10"
-                        >
-                          <RefreshCw className="w-4 h-4 mr-1" />
-                          Refresh
-                        </Button>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="space-y-4">
-                          {recentActivities.length > 0 ? (
-                            <div className="overflow-x-auto border rounded-md">
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead>Type</TableHead>
-                                    <TableHead>User</TableHead>
-                                    <TableHead>Description</TableHead>
-                                    <TableHead>Time</TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {recentActivities.map((activity, index) => (
-                                    <TableRow key={index}>
-                                      <TableCell className="whitespace-nowrap">
-                                        <div className="flex items-center">
-                                          {getActivityIcon(activity.type)}
-                                          <span className="ml-2">{activity.type}</span>
-                                        </div>
-                                      </TableCell>
-                                      <TableCell>{activity.userName}</TableCell>
-                                      <TableCell>{activity.description}</TableCell>
-                                      <TableCell className="whitespace-nowrap">
-                                        {new Date(activity.timestamp).toLocaleString()}
-                                      </TableCell>
-                                    </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            </div>
-                          ) : (
-                            <div className="py-4 text-center text-muted-foreground">No recent activities found</div>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </TabsContent>
-                </Tabs>
-              </div>
-            )}
-
-            {activeTab === "my-attendance" && (
-              <div className="grid gap-4">
-                <div className="flex items-center justify-between">
-                  <h1 className="text-2xl font-bold text-navy">My Attendance</h1>
-                  <Badge variant="outline" className="border-navy text-navy">
-                    Admin
-                  </Badge>
-                </div>
-                <TimeTracking employeeRole="executive" />
-                <AttendanceHistory />
-              </div>
-            )}
-
-            {activeTab === "users" && (
-              <ProtectedComponent requiredPermission={Permission.MANAGE_USERS} fallback={<UnauthorizedAccess />}>
-                <UsersList />
-              </ProtectedComponent>
-            )}
-
-            {activeTab === "add-user" && (
-              <ProtectedComponent requiredPermission={Permission.MANAGE_USERS} fallback={<UnauthorizedAccess />}>
-                <AddUserForm />
-              </ProtectedComponent>
-            )}
-
-            {activeTab === "attendance" && (
-              <ProtectedComponent requiredPermission={Permission.VIEW_ALL_ATTENDANCE} fallback={<UnauthorizedAccess />}>
-                <AttendanceReport />
-              </ProtectedComponent>
-            )}
-
-            {activeTab === "leave" && (
-              <ProtectedComponent
-                requiredPermission={Permission.APPROVE_DEPARTMENT_LEAVE}
-                fallback={<UnauthorizedAccess />}
-              >
-                <LeaveManagement userRole={(userRole === "hr" || userRole === "department_head" ? userRole : "hr")} department={userDepartment} />
-              </ProtectedComponent>
-            )}
-
-            {activeTab === "issues" && (
-              <ProtectedComponent requiredPermission={Permission.REPORT_ISSUE} fallback={<UnauthorizedAccess />}>
-                <IssuesList />
-              </ProtectedComponent>
-            )}
-
-            {activeTab === "bulletins" && (
-              <ProtectedComponent requiredPermission={Permission.MANAGE_BULLETINS} fallback={<UnauthorizedAccess />}>
-                <ManageBulletins />
-              </ProtectedComponent>
-            )}
-
-            {activeTab === "settings" && (
-              <ProtectedComponent requiredPermission={Permission.MANAGE_SETTINGS} fallback={<UnauthorizedAccess />}>
-                <Card className="border-steel-blue">
-                  <CardHeader>
-                    <CardTitle className="text-navy">Admin Settings</CardTitle>
+              {/* Summary Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setActiveTab("users")}>
+                  <CardHeader className="flex flex-row items-center justify-between pb-2">
+                    <CardTitle className="text-sm font-medium text-muted-foreground">Total Staff</CardTitle>
+                    <Users className="h-4 w-4 text-steel-blue" />
                   </CardHeader>
                   <CardContent>
-                    <div className="space-y-6">
-                      <div>
-                        <h3 className="mb-2 text-lg font-medium text-navy">System Settings</h3>
-                        <div className="space-y-4">
-                          <div className="flex flex-col space-y-2">
-                            <label htmlFor="companyName" className="text-sm font-medium">
-                              Company Name
-                            </label>
-                            <input
-                              type="text"
-                              id="companyName"
-                              value={settings.companyName}
-                              onChange={handleInputChange}
-                              className="p-2 border rounded-md border-steel-blue"
-                            />
-                          </div>
-                          <div className="flex flex-col space-y-2">
-                            <label htmlFor="workHours" className="text-sm font-medium">
-                              Work Hours
-                            </label>
-                            <div className="flex space-x-2">
-                              <input
-                                type="time"
-                                id="workStartTime"
-                                value={settings.workStartTime}
-                                onChange={handleInputChange}
-                                className="p-2 border rounded-md border-steel-blue"
-                              />
-                              <span className="self-center">to</span>
-                              <input
-                                type="time"
-                                id="workEndTime"
-                                value={settings.workEndTime}
-                                onChange={handleInputChange}
-                                className="p-2 border rounded-md border-steel-blue"
-                              />
+                    <div className="text-2xl font-bold">{totalEmployees}</div>
+                    <p className="text-xs text-muted-foreground">Registered in database</p>
+                  </CardContent>
+                </Card>
+
+                <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setShowEmployeeList("present")}>
+                  <CardHeader className="flex flex-row items-center justify-between pb-2">
+                    <CardTitle className="text-sm font-medium text-muted-foreground">Present Today</CardTitle>
+                    <UserCheck className="h-4 w-4 text-green-600" />
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-2xl font-bold text-green-600">{presentCount}</div>
+                    <p className="text-xs text-muted-foreground">{attendanceRate}% attendance rate today</p>
+                  </CardContent>
+                </Card>
+
+                <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setShowEmployeeList("absent")}>
+                  <CardHeader className="flex flex-row items-center justify-between pb-2">
+                    <CardTitle className="text-sm font-medium text-muted-foreground">Not Clocked In</CardTitle>
+                    <UserX className="h-4 w-4 text-red-600" />
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-2xl font-bold text-red-600">{absentCount}</div>
+                    <p className="text-xs text-muted-foreground">Click to view list</p>
+                  </CardContent>
+                </Card>
+
+                <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setShowEmployeeList("leave")}>
+                  <CardHeader className="flex flex-row items-center justify-between pb-2">
+                    <CardTitle className="text-sm font-medium text-muted-foreground">On Approved Leave</CardTitle>
+                    <Calendar className="h-4 w-4 text-amber-600" />
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-2xl font-bold text-amber-600">{onLeaveCount}</div>
+                    <p className="text-xs text-muted-foreground">Active leave today</p>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <BlockchainLedgerCard />
+
+              {/* Charts and Activity */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <Card className="lg:col-span-2">
+                  <CardHeader>
+                    <CardTitle>Attendance Overview</CardTitle>
+                    <CardDescription>Live attendance summary computed from database records</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <AttendanceChart />
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Clock className="h-5 w-5 text-steel-blue" />
+                      Recent Audit Activity
+                    </CardTitle>
+                    <CardDescription>Live system audit trail</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-4 max-h-[340px] overflow-y-auto pr-1">
+                      {recentActivities.length === 0 ? (
+                        <p className="text-sm text-muted-foreground text-center py-8">No audit activity recorded yet.</p>
+                      ) : (
+                        recentActivities.map((activity) => (
+                          <div key={activity.id} className="border-b pb-3 last:border-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <Badge variant="outline" className="text-xs">
+                                {activity.eventType}
+                              </Badge>
+                              <span className="text-[11px] text-muted-foreground">
+                                {new Date(activity.createdAt).toLocaleString()}
+                              </span>
                             </div>
+                            <p className="text-sm mt-1">{activity.description}</p>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                              {activity.userName} ({activity.userRole})
+                            </p>
                           </div>
-                        </div>
-                      </div>
-
-                      <div>
-                        <h3 className="mb-2 text-lg font-medium text-navy">Security Settings</h3>
-                        <div className="space-y-2">
-                          <div className="flex items-center space-x-2">
-                            <input
-                              type="checkbox"
-                              id="twoFactorAuth"
-                              checked={settings.twoFactorAuth}
-                              onChange={handleCheckboxChange}
-                            />
-                            <label htmlFor="twoFactorAuth">Enable two-factor authentication</label>
-                          </div>
-                          <div className="flex items-center space-x-2">
-                            <input
-                              type="checkbox"
-                              id="ipRestrict"
-                              checked={settings.ipRestrict}
-                              onChange={handleCheckboxChange}
-                            />
-                            <label htmlFor="ipRestrict">Restrict login to specific IP addresses</label>
-                          </div>
-
-                          {settings.twoFactorAuth && (
-                            <div className="p-3 mt-2 text-blue-800 rounded-md bg-blue-50">
-                              <p className="text-sm">
-                                Two-factor authentication is enabled. All users will be required to verify their
-                                identity using a secondary method.
-                              </p>
-                            </div>
-                          )}
-
-                          {settings.ipRestrict && (
-                            <div className="p-3 mt-2 text-blue-800 rounded-md bg-blue-50">
-                              <p className="text-sm">
-                                IP restriction is enabled. Only authorized IP addresses will be able to access the
-                                system.
-                              </p>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <ProtectedComponent
-                        requiredPermission={Permission.MANAGE_BLOCKCHAIN}
-                        fallback={
-                          <div className="p-3 text-yellow-800 rounded-md bg-yellow-50">
-                            <p className="text-sm">You do not have permission to modify blockchain settings.</p>
-                          </div>
-                        }
-                      >
-                        <div>
-                          <h3 className="mb-2 text-lg font-medium text-navy">Blockchain Settings</h3>
-                          <div className="space-y-4">
-                            <div className="flex flex-col space-y-2">
-                              <label htmlFor="blockchainNodeUrl" className="text-sm font-medium">
-                                Blockchain Node URL
-                              </label>
-                              <input
-                                type="text"
-                                id="blockchainNodeUrl"
-                                value={settings.blockchainNodeUrl}
-                                onChange={handleInputChange}
-                                className="p-2 border rounded-md border-steel-blue"
-                              />
-                            </div>
-                            <div className="flex flex-col space-y-2">
-                              <label htmlFor="smartContractAddress" className="text-sm font-medium">
-                                Smart Contract Address
-                              </label>
-                              <input
-                                type="text"
-                                id="smartContractAddress"
-                                value={settings.smartContractAddress}
-                                onChange={handleInputChange}
-                                className="p-2 border rounded-md border-steel-blue"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      </ProtectedComponent>
-
-                      <div className="flex justify-end space-x-2">
-                        <Button variant="outline" onClick={() => setActiveTab("dashboard")}>
-                          Cancel
-                        </Button>
-                        <Button className="bg-steel-blue hover:bg-steel-blue/90" onClick={handleSaveSettings}>
-                          <Save className="w-4 h-4 mr-2" />
-                          Save Changes
-                        </Button>
-                      </div>
-
-                      {settingsChanged && (
-                        <div className="p-3 mt-4 text-green-800 bg-green-100 rounded-md">
-                          Settings saved successfully!
-                        </div>
+                        ))
                       )}
                     </div>
                   </CardContent>
                 </Card>
-              </ProtectedComponent>
-            )}
-          </div>
+              </div>
+            </>
+          )}
+
+          {activeTab === "analytics" && <AnalyticsDashboard />}
+          {activeTab === "users" && <UsersList />}
+          {activeTab === "add-user" && <AddUserForm />}
+          {activeTab === "leave" && <LeaveApplications />}
+          {activeTab === "bulletins" && <ManageBulletins />}
+          {activeTab === "issues" && <IssuesList />}
+          {activeTab === "profile" && <UserProfile />}
+
+          {activeTab === "settings" && (
+            <div className="space-y-6 max-w-4xl">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Clock className="h-5 w-5 text-steel-blue" />
+                    Work Schedule & Attendance Rules
+                  </CardTitle>
+                  <CardDescription>Configure standard work hours and grace periods</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="workStartTime">Work Start Time</Label>
+                      <Input
+                        id="workStartTime"
+                        type="time"
+                        value={settings.workStartTime}
+                        onChange={(e) => setSettings({ ...settings, workStartTime: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="workEndTime">Work End Time</Label>
+                      <Input
+                        id="workEndTime"
+                        type="time"
+                        value={settings.workEndTime}
+                        onChange={(e) => setSettings({ ...settings, workEndTime: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="lateThreshold">Late Threshold (minutes)</Label>
+                      <Input
+                        id="lateThreshold"
+                        type="number"
+                        value={settings.lateThreshold}
+                        onChange={(e) => setSettings({ ...settings, lateThreshold: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="gracePeriod">Grace Period (minutes)</Label>
+                      <Input
+                        id="gracePeriod"
+                        type="number"
+                        value={settings.gracePeriod}
+                        onChange={(e) => setSettings({ ...settings, gracePeriod: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <Separator />
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <Label>Auto Clock-Out</Label>
+                      <p className="text-xs text-muted-foreground">Automatically close open attendance shifts at day end</p>
+                    </div>
+                    <Switch
+                      checked={settings.autoClockOut}
+                      onCheckedChange={(checked) => setSettings({ ...settings, autoClockOut: checked })}
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+
+              <BlockchainLedgerCard />
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Shield className="h-5 w-5 text-steel-blue" />
+                    Integrity & Security Configuration
+                  </CardTitle>
+                  <CardDescription>Configure cryptographic verification and retention policies</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <Label>Cryptographic Record Hashing</Label>
+                      <p className="text-xs text-muted-foreground">Compute SHA-256 tamper-evident hashes on attendance records</p>
+                    </div>
+                    <Switch
+                      checked={settings.blockchainSync}
+                      onCheckedChange={(checked) => setSettings({ ...settings, blockchainSync: checked })}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label>Target Network</Label>
+                      <Select
+                        value={settings.blockchainNetwork}
+                        onValueChange={(value) => setSettings({ ...settings, blockchainNetwork: value })}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="sepolia">Ethereum Sepolia Testnet</SelectItem>
+                          <SelectItem value="mainnet">Ethereum Mainnet</SelectItem>
+                          <SelectItem value="polygon">Polygon PoS</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Data Retention (days)</Label>
+                      <Input
+                        type="number"
+                        value={settings.dataRetention}
+                        onChange={(e) => setSettings({ ...settings, dataRetention: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Database className="h-5 w-5 text-steel-blue" />
+                    Organization Profile
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label>Company Name</Label>
+                      <Input
+                        value={settings.companyName}
+                        onChange={(e) => setSettings({ ...settings, companyName: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Admin Contact Email</Label>
+                      <Input
+                        type="email"
+                        value={settings.companyEmail}
+                        onChange={(e) => setSettings({ ...settings, companyEmail: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Office Address</Label>
+                    <Input
+                      value={settings.companyAddress}
+                      onChange={(e) => setSettings({ ...settings, companyAddress: e.target.value })}
+                    />
+                  </div>
+                  <Button
+                    onClick={handleSaveSettings}
+                    disabled={isSavingSettings}
+                    className="bg-steel-blue hover:bg-steel-blue/90"
+                  >
+                    <Save className="mr-2 h-4 w-4" />
+                    {isSavingSettings ? "Saving..." : "Save System Settings"}
+                  </Button>
+                </CardContent>
+              </Card>
+            </div>
+          )}
         </main>
       </div>
-      <Toaster />
+
+      {/* Employee Attendance Status Dialog */}
+      <Dialog open={showEmployeeList !== null} onOpenChange={(open) => !open && setShowEmployeeList(null)}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>
+              {showEmployeeList === "present"
+                ? "Present Employees Today"
+                : showEmployeeList === "absent"
+                  ? "Staff Not Clocked In Today"
+                  : "Employees on Approved Leave Today"}
+            </DialogTitle>
+            <DialogDescription>Live records for {today}</DialogDescription>
+          </DialogHeader>
+
+          <div className="max-h-[60vh] overflow-y-auto">
+            {showEmployeeList === "present" && (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Employee</TableHead>
+                    <TableHead>Department</TableHead>
+                    <TableHead>Clock In</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Integrity</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {presentRecords.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={5} className="text-center text-muted-foreground py-6">
+                        No employees have clocked in today yet.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    presentRecords.map((record) => (
+                      <TableRow key={record.id}>
+                        <TableCell className="font-medium">{record.userName}</TableCell>
+                        <TableCell>{record.department}</TableCell>
+                        <TableCell>{new Date(record.checkIn).toLocaleTimeString()}</TableCell>
+                        <TableCell>
+                          <Badge className="bg-green-100 text-green-800">{record.status}</Badge>
+                        </TableCell>
+                        <TableCell>
+                          {record.txHash ? (
+                            <a
+                              href={`https://sepolia.etherscan.io/tx/${record.txHash}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
+                            >
+                              Sepolia Anchored
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          ) : (
+                            <Badge variant="outline" className="text-xs">
+                              {record.verified ? "SHA-256 Verified" : "Pending"}
+                            </Badge>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            )}
+
+            {showEmployeeList === "absent" && (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Employee</TableHead>
+                    <TableHead>Email</TableHead>
+                    <TableHead>Department</TableHead>
+                    <TableHead>Role</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {absentUsers.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={4} className="text-center text-muted-foreground py-6">
+                        All registered staff are either clocked in or on approved leave.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    absentUsers.map((u) => (
+                      <TableRow key={u.id}>
+                        <TableCell className="font-medium">{u.name}</TableCell>
+                        <TableCell>{u.email}</TableCell>
+                        <TableCell>{u.department}</TableCell>
+                        <TableCell className="capitalize">{u.role}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            )}
+
+            {showEmployeeList === "leave" && (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Employee</TableHead>
+                    <TableHead>Department</TableHead>
+                    <TableHead>Leave Type</TableHead>
+                    <TableHead>Period</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {activeLeavesToday.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={4} className="text-center text-muted-foreground py-6">
+                        No employees are on approved leave today.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    activeLeavesToday.map((leave) => (
+                      <TableRow key={leave.id}>
+                        <TableCell className="font-medium">{leave.userName}</TableCell>
+                        <TableCell>{leave.department}</TableCell>
+                        <TableCell>{leave.leaveType}</TableCell>
+                        <TableCell>
+                          {leave.startDate} to {leave.endDate}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

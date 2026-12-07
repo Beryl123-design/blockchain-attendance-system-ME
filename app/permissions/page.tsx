@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { RolePermissionsViewer } from "@/components/role-permissions-viewer"
 import { ProtectedRoute } from "@/components/protected-route"
@@ -8,25 +8,22 @@ import { Permission } from "@/lib/rbac"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Shield, Users, Lock } from "lucide-react"
+import { useAuth } from "@/components/auth-provider"
 
 export default function PermissionsPage() {
   const router = useRouter()
-  const [loading, setLoading] = useState(true)
+  const { authReady, loading, profile } = useAuth()
 
   useEffect(() => {
-    // Check if user is logged in
-    const role = localStorage.getItem("userRole")
-    if (!role) {
-      router.push("/")
-      return
+    if (authReady && !loading && !profile) {
+      router.replace("/")
     }
-    setLoading(false)
-  }, [router])
+  }, [authReady, loading, profile, router])
 
-  if (loading) {
+  if (!authReady || loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin h-8 w-8 border-4 border-primary border-t-transparent rounded-full"></div>
+        <div className="animate-spin h-8 w-8 border-4 border-primary border-t-transparent rounded-full" />
       </div>
     )
   }
@@ -62,8 +59,8 @@ export default function PermissionsPage() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <p>
-                  Role-Based Access Control (RBAC) is a security approach that restricts system access to authorized
-                  users based on their role within the organization.
+                  Role-Based Access Control (RBAC) restricts system access to authorized users based on their role
+                  within the organization.
                 </p>
                 <h3 className="text-lg font-medium">Key Benefits:</h3>
                 <ul className="list-disc pl-6 space-y-1">
@@ -72,11 +69,6 @@ export default function PermissionsPage() {
                   <li>Reduced risk of unauthorized access</li>
                   <li>Better user experience with appropriate access levels</li>
                 </ul>
-                <p>
-                  In this system, each role has specific permissions that determine what actions users with that role
-                  can perform. This ensures that users only have access to the features and data necessary for their job
-                  functions.
-                </p>
               </CardContent>
             </Card>
           </TabsContent>

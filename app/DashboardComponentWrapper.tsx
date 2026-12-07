@@ -1,7 +1,7 @@
-import AdminDashboard from "@/components/admin-dashboard";
-import EmployeeDashboard from "@/components/employee-dashboard";
-import HRDashboard from "@/components/hr-dashboard";
-import SupervisorDashboard from "@/components/supervisor-dashboard";
+import { AdminDashboard } from "@/components/admin-dashboard";
+import { EmployeeDashboard } from "@/components/employee-dashboard";
+import { HRDashboard } from "@/components/hr-dashboard";
+import { SupervisorDashboard } from "@/components/supervisor-dashboard";
 
 interface DashboardComponentWrapperProps {
   userRole: string;

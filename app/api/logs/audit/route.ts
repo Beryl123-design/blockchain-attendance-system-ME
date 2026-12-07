@@ -19,4 +19,4 @@ async function storeAuditLog(req: NextRequest) {
 }
 
 // Only admins can access this endpoint directly
-export const POST = withAuth(storeAuditLog, Permission.MANAGE_SYSTEM)
+export const POST = withAuth(storeAuditLog, Permission.MANAGE_SETTINGS)

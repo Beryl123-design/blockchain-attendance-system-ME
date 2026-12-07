@@ -1,109 +1,60 @@
-import { NextResponse } from "next/server"
-import type { NextRequest } from "next/server"
-import { setAuthCookie } from "@/lib/auth-cookies"
+import { NextResponse, type NextRequest } from "next/server"
+import { setAuthCookie, removeAuthCookie } from "@/lib/auth-cookies"
 import { validateCsrfToken } from "@/lib/csrf"
-import { logAuditEvent } from "@/lib/audit-logger"
 import { isRateLimited } from "@/lib/rate-limiter"
-import { db } from "@/lib/database"
+import { buildExpressTargetUrl } from "@/lib/express-proxy"
 
 export async function POST(request: NextRequest) {
-  // Get IP address for rate limiting
   const ipAddress = request.headers.get("x-forwarded-for") || "unknown"
 
-  // Check rate limit: 20 attempts per 15 minutes
   if (isRateLimited(`login:${ipAddress}`, 20, 15 * 60 * 1000)) {
-    // Log rate limit exceeded
-    await logAuditEvent({
-      eventType: "auth:login:rate_limited",
-      ipAddress,
-      userAgent: request.headers.get("user-agent") || undefined,
-    })
-
     return NextResponse.json({ error: "Too many login attempts. Please try again later." }, { status: 429 })
   }
 
-  // Validate CSRF token
   if (!(await validateCsrfToken(request))) {
-    // Log failed attempt due to CSRF
-    await logAuditEvent({
-      eventType: "auth:login:csrf_failure",
-      ipAddress,
-      userAgent: request.headers.get("user-agent") || undefined,
-    })
-
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
+
+  const targetUrl = buildExpressTargetUrl(["auth", "login"])
+  if (!targetUrl) {
+    return NextResponse.json(
+      { error: "Express authentication backend is not configured. Use Google Sign-In or set EXPRESS_API_URL." },
+      { status: 503 },
+    )
   }
 
   try {
     const body = await request.json()
-    const { email, password } = body
-
-    // Find user
-    const user = await db.getUserByEmail(String(email || "").toLowerCase())
-
-    // Log login attempt
-    await logAuditEvent({
-      eventType: "auth:login:attempt",
-      userEmail: email,
-      ipAddress,
-      userAgent: request.headers.get("user-agent") || undefined,
+    const upstream = await fetch(targetUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: body?.email, password: body?.password }),
+      cache: "no-store",
     })
 
-    if (!user || user.password !== password) {
-      // Log failed login
-      await logAuditEvent({
-        eventType: "auth:login:failure",
-        userEmail: email,
-        ipAddress,
-        userAgent: request.headers.get("user-agent") || undefined,
-        details: { reason: !user ? "user_not_found" : "invalid_password" },
+    const data = await upstream.json().catch(() => ({}))
+    if (!upstream.ok) {
+      return NextResponse.json({ error: data.error || "Invalid credentials" }, { status: upstream.status })
+    }
+
+    if (data.user) {
+      await setAuthCookie({
+        userId: String(data.user.id),
+        email: String(data.user.email),
+        role: String(data.user.role),
+        name: String(data.user.name || data.user.email),
+        expiresAt: Date.now() + 2 * 60 * 60 * 1000,
       })
-
-      return NextResponse.json({ error: "Invalid credentials" }, { status: 401 })
     }
 
-    // Create session
-    const session = {
-      userId: user.id,
-      email: user.email,
-      role: user.role,
-      name: user.name,
-      expiresAt: Date.now() + 24 * 60 * 60 * 1000, // 24 hours
-    }
-
-    // Set HTTP-only cookie
-    await setAuthCookie(session)
-
-    // Log successful login
-    await logAuditEvent({
-      eventType: "auth:login:success",
-      userId: user.id,
-      userEmail: user.email,
-      userRole: user.role,
-      ipAddress,
-      userAgent: request.headers.get("user-agent") || undefined,
-    })
-
-    // Return user data
-    return NextResponse.json({
-      user: {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-        name: user.name,
-      },
-    })
+    return NextResponse.json(data)
   } catch (error) {
-    console.error("Authentication error:", error)
-
-    // Log error
-    await logAuditEvent({
-      eventType: "auth:login:error",
-      ipAddress,
-      userAgent: request.headers.get("user-agent") || undefined,
-      details: { error: error instanceof Error ? error.message : "Unknown error" },
-    })
-
-    return NextResponse.json({ error: "Authentication failed" }, { status: 500 })
+    console.error("Authentication proxy error:", error)
+    return NextResponse.json({ error: "Authentication service unavailable" }, { status: 502 })
   }
+}
+
+export async function DELETE() {
+  await removeAuthCookie()
+  return NextResponse.json({ success: true })
 }

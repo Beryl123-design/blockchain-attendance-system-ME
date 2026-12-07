@@ -3,12 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -H 0.0.0.0 -p 3000",
     "build": "next build",
-    "start": "next start",
-    "lint": "next lint"
+    "start": "next start -H 0.0.0.0 -p 3000",
+    "lint": "ESLINT_USE_FLAT_CONFIG=true eslint -c eslint.config.mjs firestore.rules"
   },
   "dependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@hookform/resolvers": "^3.9.1",
     "@radix-ui/react-accordion": "^1.2.2",
     "@radix-ui/react-alert-dialog": "latest",
@@ -43,6 +44,8 @@
     "cmdk": "1.0.4",
     "date-fns": "latest",
     "embla-carousel-react": "8.5.1",
+    "ethers": "^6.17.0",
+    "firebase": "^13.4.0",
     "input-otp": "1.4.1",
     "lucide-react": "^0.454.0",
     "next": "^15.3.1",
@@ -57,7 +60,6 @@
     "tailwind-merge": "^2.5.5",
     "tailwindcss-animate": "^1.0.7",
     "vaul": "^0.9.6",
-    "web3": "^4.16.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {
@@ -67,9 +69,7 @@
     "@typescript-eslint/eslint-plugin": "^5.60.0",
     "@typescript-eslint/parser": "^5.60.0",
     "eslint": "^8.40.0",
-    "next": "^15.2.4",
     "postcss": "^8",
-    "prisma": "^4.16.0",
     "tailwindcss": "^3.4.17",
     "typescript": "^5"
   }

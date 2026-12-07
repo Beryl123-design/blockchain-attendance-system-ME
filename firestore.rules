@@ -1,0 +1,495 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'beryldanso@gmail.com';
+    }
+
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function hasUserProfile() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (hasUserProfile() && currentUserDoc().data.role == 'admin');
+    }
+
+    function isHR() {
+      return hasUserProfile() && currentUserDoc().data.role == 'hr';
+    }
+
+    function isSupervisor() {
+      return hasUserProfile() && currentUserDoc().data.role == 'supervisor';
+    }
+
+    function isPrivilegedStaff() {
+      return isAdmin() || isHR() || isSupervisor();
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidUserData(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'department', 'jobTitle', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'name', 'role', 'department', 'jobTitle', 'status',
+          'ethereumAddress', 'phoneNumber', 'address', 'emergencyContact', 'joinDate',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.role in ['employee', 'supervisor', 'hr', 'admin']
+        && data.department is string && data.department.size() <= 80
+        && data.jobTitle is string && data.jobTitle.size() <= 80
+        && data.status in ['Active', 'Inactive']
+        && isOptionalString(data, 'ethereumAddress', 100)
+        && isOptionalString(data, 'phoneNumber', 40)
+        && isOptionalString(data, 'address', 200)
+        && isOptionalString(data, 'emergencyContact', 120)
+        && isOptionalString(data, 'joinDate', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceData(data) {
+      return data.keys().hasAll([
+          'userId', 'userName', 'userEmail', 'department', 'date', 'checkIn',
+          'status', 'totalBreakTime', 'overtime', 'verified', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userName', 'userEmail', 'department', 'date', 'checkIn', 'checkOut',
+          'status', 'totalBreakTime', 'overtime', 'breakStartTime', 'overtimeStartTime',
+          'location', 'blockchainHash', 'txHash', 'verified', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && data.userEmail is string && data.userEmail.size() <= 200
+        && data.department is string && data.department.size() <= 80
+        && isValidDateString(data.date)
+        && data.checkIn is string && data.checkIn.size() >= 1 && data.checkIn.size() <= 64
+        && isOptionalString(data, 'checkOut', 64)
+        && data.status in ['in', 'break', 'overtime', 'out', 'present', 'absent', 'late', 'leave']
+        && data.totalBreakTime is number && data.totalBreakTime >= 0 && data.totalBreakTime <= 86400
+        && data.overtime is number && data.overtime >= 0 && data.overtime <= 86400
+        && isOptionalString(data, 'breakStartTime', 64)
+        && isOptionalString(data, 'overtimeStartTime', 64)
+        && isOptionalString(data, 'location', 120)
+        && isOptionalString(data, 'blockchainHash', 128)
+        && isOptionalString(data, 'txHash', 66)
+        && data.verified is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaveData(data) {
+      return data.keys().hasAll([
+          'userId', 'userName', 'department', 'leaveType', 'startDate', 'endDate',
+          'days', 'reason', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userName', 'department', 'leaveType', 'startDate', 'endDate',
+          'days', 'reason', 'status', 'reviewComment', 'reviewedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && data.department is string && data.department.size() <= 80
+        && data.leaveType is string && data.leaveType.size() >= 1 && data.leaveType.size() <= 60
+        && isValidDateString(data.startDate)
+        && isValidDateString(data.endDate)
+        && data.days is number && data.days >= 1 && data.days <= 365
+        && data.reason is string && data.reason.size() >= 5 && data.reason.size() <= 500
+        && data.status in ['pending', 'approved', 'rejected']
+        && isOptionalString(data, 'reviewComment', 500)
+        && isOptionalString(data, 'reviewedBy', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIssueData(data) {
+      return data.keys().hasAll([
+          'reporterId', 'reporterName', 'department', 'issueType', 'title',
+          'description', 'status', 'priority', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reporterId', 'reporterName', 'department', 'issueType', 'title',
+          'description', 'status', 'priority', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.reporterId)
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 120
+        && data.department is string && data.department.size() <= 80
+        && data.issueType is string && data.issueType.size() >= 1 && data.issueType.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
+        && data.description is string && data.description.size() >= 3 && data.description.size() <= 2000
+        && data.status in ['pending', 'in-progress', 'solved', 'closed']
+        && data.priority in ['low', 'medium', 'high']
+        && data.notes is string && data.notes.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBulletinData(data) {
+      return data.keys().hasAll(['title', 'content', 'priority', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'content', 'priority', 'authorId', 'authorName', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && data.priority in ['low', 'medium', 'high']
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayrollData(data) {
+      return data.keys().hasAll(['month', 'department', 'status', 'totalAmount', 'employeeCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['month', 'department', 'status', 'totalAmount', 'employeeCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.month is string && data.month.size() >= 1 && data.month.size() <= 40
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 80
+        && data.status in ['draft', 'finalized', 'processed']
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.employeeCount is number && data.employeeCount >= 0 && data.employeeCount <= 100000
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLogData(data) {
+      return data.keys().hasAll(['eventType', 'description', 'userId', 'userEmail', 'userName', 'userRole', 'createdAt'])
+        && data.keys().hasOnly(['eventType', 'description', 'userId', 'userEmail', 'userName', 'userRole', 'createdAt'])
+        && data.eventType is string && data.eventType.size() >= 1 && data.eventType.size() <= 80
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 500
+        && isValidId(data.userId)
+        && data.userEmail is string && data.userEmail.size() <= 200
+        && data.userName is string && data.userName.size() <= 120
+        && data.userRole is string && data.userRole.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSettingData(data) {
+      return data.keys().hasAll(['scope', 'ownerId', 'payload', 'updatedAt'])
+        && data.keys().hasOnly(['scope', 'ownerId', 'payload', 'updatedAt'])
+        && data.scope in ['admin', 'hr', 'user']
+        && isValidId(data.ownerId)
+        && data.payload is map && data.payload.keys().size() <= 20
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isPrivilegedStaff());
+      allow list: if isVerifiedUser() && (existing().uid == request.auth.uid || isPrivilegedStaff());
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().uid == userId
+        && (
+          (isOwner(userId) && (incoming().role == 'employee' || (incoming().role == 'admin' && isBootstrappedAdmin())))
+          || isAdmin()
+          || (isHR() && incoming().role != 'admin')
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserData(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isHR()
+            && existing().role != 'admin'
+            && incoming().role != 'admin'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'email', 'department', 'jobTitle', 'role', 'status',
+              'phoneNumber', 'address', 'emergencyContact', 'joinDate', 'ethereumAddress', 'updatedAt'
+            ])
+          )
+          || (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'department', 'jobTitle', 'phoneNumber', 'address',
+              'emergencyContact', 'joinDate', 'ethereumAddress', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid != userId
+        && (isAdmin() || (isHR() && existing().role != 'admin'));
+    }
+
+    match /attendance/{recordId} {
+      allow get: if isVerifiedUser() && isValidId(recordId) && (isPrivilegedStaff() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isVerifiedUser() && (isPrivilegedStaff() || existing().userId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(recordId)
+        && isValidAttendanceData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().userId == request.auth.uid || isAdmin())
+        && exists(/databases/$(database)/documents/users/$(incoming().userId));
+
+      allow update: if isVerifiedUser()
+        && isValidId(recordId)
+        && isValidAttendanceData(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().userId == request.auth.uid
+            && existing().status != 'out'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'checkOut', 'status', 'totalBreakTime', 'overtime',
+              'breakStartTime', 'overtimeStartTime', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(recordId) && isAdmin();
+    }
+
+    match /leaveRequests/{leaveId} {
+      allow get: if isVerifiedUser() && isValidId(leaveId) && (isPrivilegedStaff() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isVerifiedUser() && (isPrivilegedStaff() || existing().userId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(leaveId)
+        && isValidLeaveData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && exists(/databases/$(database)/documents/users/$(incoming().userId));
+
+      allow update: if isVerifiedUser()
+        && isValidId(leaveId)
+        && isValidLeaveData(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isPrivilegedStaff()
+            && existing().status == 'pending'
+            && incoming().status in ['approved', 'rejected']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewComment', 'reviewedBy', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(leaveId) && isAdmin();
+    }
+
+    match /issues/{issueId} {
+      allow get: if isVerifiedUser() && isValidId(issueId) && (isPrivilegedStaff() || (resource != null && existing().reporterId == request.auth.uid));
+      allow list: if isVerifiedUser() && (isPrivilegedStaff() || existing().reporterId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(issueId)
+        && isValidIssueData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'pending'
+        && exists(/databases/$(database)/documents/users/$(incoming().reporterId));
+
+      allow update: if isVerifiedUser()
+        && isValidId(issueId)
+        && isValidIssueData(incoming())
+        && incoming().reporterId == existing().reporterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isPrivilegedStaff()
+            && existing().status != 'closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'notes', 'priority', 'updatedAt'
+            ])
+          )
+          || (
+            existing().reporterId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'description', 'priority', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(issueId) && isAdmin();
+    }
+
+    match /bulletins/{bulletinId} {
+      allow get: if isVerifiedUser() && isValidId(bulletinId);
+      allow list: if isVerifiedUser() && (isPrivilegedStaff() || existing().priority in ['low', 'medium', 'high']);
+
+      allow create: if isVerifiedUser()
+        && isValidId(bulletinId)
+        && isValidBulletinData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().authorId == request.auth.uid
+        && isPrivilegedStaff();
+
+      allow update: if isVerifiedUser()
+        && isValidId(bulletinId)
+        && isValidBulletinData(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            (isHR() || isSupervisor())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'content', 'priority', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(bulletinId) && (isAdmin() || isHR());
+    }
+
+    match /payrolls/{payrollId} {
+      allow get: if isVerifiedUser() && isValidId(payrollId) && (isAdmin() || isHR());
+      allow list: if isVerifiedUser() && (isAdmin() || isHR()) && existing().status in ['draft', 'finalized', 'processed'];
+
+      allow create: if isVerifiedUser()
+        && isValidId(payrollId)
+        && isValidPayrollData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && (isAdmin() || isHR());
+
+      allow update: if isVerifiedUser()
+        && isValidId(payrollId)
+        && isValidPayrollData(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isHR()
+            && existing().status != 'finalized'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'totalAmount', 'employeeCount', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(payrollId) && isAdmin();
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isVerifiedUser() && isValidId(logId) && (isPrivilegedStaff() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isVerifiedUser() && (isPrivilegedStaff() || existing().userId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidAuditLogData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().userId == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    match /settings/{settingId} {
+      allow get: if isVerifiedUser()
+        && isValidId(settingId)
+        && (
+          isAdmin()
+          || settingId == 'user_' + request.auth.uid
+          || (settingId in ['admin', 'hr'] && isPrivilegedStaff())
+          || (resource != null && existing().ownerId == request.auth.uid)
+          || (resource != null && existing().scope in ['admin', 'hr'] && isPrivilegedStaff())
+        );
+      allow list: if isVerifiedUser() && (isAdmin() || existing().ownerId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(settingId)
+        && isValidSettingData(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          (settingId == 'user_' + request.auth.uid && incoming().scope == 'user' && incoming().ownerId == request.auth.uid)
+          || (settingId == 'hr' && incoming().scope == 'hr' && (isAdmin() || isHR()))
+          || (settingId == 'admin' && incoming().scope == 'admin' && isAdmin())
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(settingId)
+        && isValidSettingData(incoming())
+        && incoming().scope == existing().scope
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            settingId == 'user_' + request.auth.uid
+            && existing().ownerId == request.auth.uid
+            && incoming().ownerId == existing().ownerId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt'])
+          )
+          || (
+            settingId == 'hr'
+            && isHR()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'ownerId', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(settingId) && isAdmin();
+    }
+  }
+}

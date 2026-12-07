@@ -1,45 +1,73 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { format, parseISO } from "date-fns"
-import { Calendar, Clock, Coffee, AlertCircle } from "lucide-react"
+import { Calendar, Clock, Coffee, AlertCircle, RefreshCw, ShieldCheck, ExternalLink, CheckCircle2 } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-
-interface AttendanceRecord {
-  id: string
-  employeeId: string
-  employeeName: string
-  date: string
-  checkIn: string
-  checkOut: string | null
-  currentStatus?: "in" | "out" | "break" | "overtime"
-  totalBreakTime: number
-  overtime: number
-  status: "In Progress" | "Completed"
-  breakStartTime?: string | null
-  overtimeStartTime?: string | null
-}
+import { toast } from "@/components/ui/use-toast"
+import { getAttendanceRecords, verifyAttendanceRecord, type AttendanceRecord } from "@/lib/api-client"
+import { useAuth } from "@/components/auth-provider"
 
 export function AttendanceHistory() {
+  const { profile } = useAuth()
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([])
   const [filter, setFilter] = useState("all")
+  const [loading, setLoading] = useState(true)
+  const [verifyingId, setVerifyingId] = useState<string | null>(null)
+  const [verifiedMap, setVerifiedMap] = useState<Record<string, { verified: boolean; anchoredOnChain: boolean }>>({})
+
+  const loadRecords = useCallback(async () => {
+    if (!profile) return
+    setLoading(true)
+    try {
+      const res = await getAttendanceRecords({ userId: profile.uid })
+      setAttendanceRecords(res.records)
+    } catch (error) {
+      console.error("Failed to load attendance history:", error)
+    } finally {
+      setLoading(false)
+    }
+  }, [profile])
 
   useEffect(() => {
-    // Load attendance records from localStorage
-    const storedRecords = JSON.parse(localStorage.getItem("attendanceHistory") || "[]")
-    setAttendanceRecords(storedRecords)
+    void loadRecords()
+  }, [loadRecords])
 
-    // Set up an interval to refresh the data every 30 seconds
-    const intervalId = setInterval(() => {
-      const refreshedRecords = JSON.parse(localStorage.getItem("attendanceHistory") || "[]")
-      setAttendanceRecords(refreshedRecords)
-    }, 30000)
-
-    return () => clearInterval(intervalId)
-  }, [])
+  const handleVerifyRecord = async (recordId: string) => {
+    setVerifyingId(recordId)
+    try {
+      const result = await verifyAttendanceRecord(recordId)
+      setVerifiedMap((prev) => ({
+        ...prev,
+        [recordId]: { verified: result.verified, anchoredOnChain: Boolean(result.anchoredOnChain) },
+      }))
+      toast({
+        title: result.anchoredOnChain
+          ? "Verified on Ethereum Sepolia"
+          : result.verified
+            ? "SHA-256 Hash Verified"
+            : "Verification Mismatch",
+        description: result.anchoredOnChain
+          ? `Hash confirmed on AttendanceRegistry smart contract${result.anchoredAt ? ` (${new Date(result.anchoredAt).toLocaleString()})` : ""}.`
+          : result.verified
+            ? "Record matches its stored SHA-256 cryptographic hash."
+            : "Record hash did not match expected integrity fingerprint.",
+        variant: result.verified ? "default" : "destructive",
+      })
+    } catch (error) {
+      toast({
+        title: "Verification Failed",
+        description: error instanceof Error ? error.message : "Could not verify attendance record.",
+        variant: "destructive",
+      })
+    } finally {
+      setVerifyingId(null)
+    }
+  }
 
   const formatDuration = (seconds: number): string => {
     if (!seconds) return "-"
@@ -52,19 +80,16 @@ export function AttendanceHistory() {
     if (!isoString) return "-"
     try {
       return format(parseISO(isoString), "h:mm:ss a")
-    } catch (e) {
+    } catch {
       return "-"
     }
   }
 
   const getStatusBadge = (record: AttendanceRecord) => {
-    // For completed records
-    if (record.status === "Completed") {
+    if (record.checkOut || record.status === "out") {
       return <Badge className="bg-green-100 text-green-800">Completed</Badge>
     }
-
-    // For in-progress records
-    switch (record.currentStatus) {
+    switch (record.status) {
       case "in":
         return <Badge className="bg-blue-100 text-blue-800">Checked In</Badge>
       case "break":
@@ -72,45 +97,38 @@ export function AttendanceHistory() {
       case "overtime":
         return <Badge className="bg-purple-100 text-purple-800">Overtime</Badge>
       default:
-        return <Badge className="bg-gray-100 text-gray-800">Unknown</Badge>
+        return <Badge className="bg-gray-100 text-gray-800 capitalize">{record.status}</Badge>
     }
   }
 
   const getStatusIcon = (record: AttendanceRecord) => {
-    if (record.status === "Completed") {
+    if (record.checkOut || record.status === "out") {
       return <Clock className="mr-2 h-4 w-4 text-green-600" />
     }
-
-    switch (record.currentStatus) {
-      case "in":
-        return <Clock className="mr-2 h-4 w-4 text-blue-600" />
+    switch (record.status) {
       case "break":
         return <Coffee className="mr-2 h-4 w-4 text-yellow-600" />
       case "overtime":
         return <AlertCircle className="mr-2 h-4 w-4 text-purple-600" />
       default:
-        return <Clock className="mr-2 h-4 w-4 text-gray-600" />
+        return <Clock className="mr-2 h-4 w-4 text-blue-600" />
     }
   }
 
-  // Filter records based on selected filter
   const filteredRecords = attendanceRecords.filter((record) => {
     if (filter === "all") return true
     if (filter === "today") {
-      const today = new Date().toISOString().split("T")[0]
-      return record.date === today
+      return record.date === new Date().toISOString().split("T")[0]
     }
     if (filter === "week") {
       const oneWeekAgo = new Date()
       oneWeekAgo.setDate(oneWeekAgo.getDate() - 7)
-      const recordDate = new Date(record.date)
-      return recordDate >= oneWeekAgo
+      return new Date(record.date) >= oneWeekAgo
     }
     if (filter === "month") {
       const oneMonthAgo = new Date()
       oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1)
-      const recordDate = new Date(record.date)
-      return recordDate >= oneMonthAgo
+      return new Date(record.date) >= oneMonthAgo
     }
     return true
   })
@@ -118,27 +136,34 @@ export function AttendanceHistory() {
   return (
     <Card className="border-steel-blue">
       <CardHeader>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <CardTitle className="text-navy">My Attendance</CardTitle>
-            <CardDescription>Track your attendance history</CardDescription>
+            <CardDescription>Track your persisted attendance history</CardDescription>
           </div>
-          <Select value={filter} onValueChange={setFilter} className="mt-2 sm:mt-0 sm:w-[150px]">
-            <SelectTrigger>
-              <SelectValue placeholder="Filter" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Time</SelectItem>
-              <SelectItem value="today">Today</SelectItem>
-              <SelectItem value="week">This Week</SelectItem>
-              <SelectItem value="month">This Month</SelectItem>
-            </SelectContent>
-          </Select>
+          <div className="flex items-center gap-2">
+            <Select value={filter} onValueChange={setFilter}>
+              <SelectTrigger className="w-[150px]">
+                <SelectValue placeholder="Filter" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Time</SelectItem>
+                <SelectItem value="today">Today</SelectItem>
+                <SelectItem value="week">This Week</SelectItem>
+                <SelectItem value="month">This Month</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button variant="outline" size="icon" onClick={() => void loadRecords()} disabled={loading}>
+              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent>
-        {filteredRecords.length > 0 ? (
-          <div className="rounded-md border border-steel-blue/30">
+        {loading ? (
+          <div className="flex h-[180px] items-center justify-center text-muted-foreground">Loading attendance records...</div>
+        ) : filteredRecords.length > 0 ? (
+          <div className="rounded-md border border-steel-blue/30 overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -147,6 +172,7 @@ export function AttendanceHistory() {
                   <TableHead>Check Out</TableHead>
                   <TableHead>Break Time</TableHead>
                   <TableHead>Overtime</TableHead>
+                  <TableHead>Integrity</TableHead>
                   <TableHead>Status</TableHead>
                 </TableRow>
               </TableHeader>
@@ -156,7 +182,7 @@ export function AttendanceHistory() {
                     <TableCell>
                       <div className="flex items-center">
                         <Calendar className="mr-2 h-4 w-4 text-muted-foreground" />
-                        {format(new Date(record.date), "MMM dd, yyyy")}
+                        {record.date}
                       </div>
                     </TableCell>
                     <TableCell>
@@ -177,6 +203,60 @@ export function AttendanceHistory() {
                     </TableCell>
                     <TableCell>{formatDuration(record.totalBreakTime)}</TableCell>
                     <TableCell>{formatDuration(record.overtime)}</TableCell>
+                    <TableCell>
+                      {record.blockchainHash ? (
+                        <div className="flex flex-col gap-1">
+                          <div className="flex items-center gap-2">
+                            {record.txHash ? (
+                              <a
+                                href={`https://sepolia.etherscan.io/tx/${record.txHash}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs font-mono text-emerald-700 hover:underline"
+                                title={`Sepolia Tx: ${record.txHash}`}
+                              >
+                                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                                Sepolia Tx
+                                <ExternalLink className="h-3 w-3 shrink-0" />
+                              </a>
+                            ) : (
+                              <span
+                                className="inline-flex items-center gap-1 text-xs font-mono text-emerald-700"
+                                title={record.blockchainHash}
+                              >
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                                {record.blockchainHash.slice(0, 10)}...
+                              </span>
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 px-2 text-[11px] text-steel-blue"
+                              disabled={verifyingId === record.id}
+                              onClick={() => void handleVerifyRecord(record.id)}
+                            >
+                              {verifyingId === record.id ? "Checking..." : "Verify"}
+                            </Button>
+                          </div>
+                          {verifiedMap[record.id] && (
+                            <span
+                              className={`inline-flex items-center gap-1 text-[11px] ${
+                                verifiedMap[record.id].verified ? "text-emerald-700" : "text-red-600"
+                              }`}
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              {verifiedMap[record.id].anchoredOnChain
+                                ? "On-chain match"
+                                : verifiedMap[record.id].verified
+                                  ? "Hash match"
+                                  : "Mismatch"}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        "-"
+                      )}
+                    </TableCell>
                     <TableCell>
                       <div className="flex items-center">
                         {getStatusIcon(record)}

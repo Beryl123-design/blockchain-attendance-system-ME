@@ -1,9 +1,8 @@
 "use client"
 
 import type React from "react"
-
 import { useState, useEffect, useRef } from "react"
-import { User, Mail, Briefcase, Building, Calendar, Edit, Save, Upload, Trash2, Camera } from "lucide-react"
+import { User, Mail, Briefcase, Building, Calendar, Edit, Save, Upload, Trash2, Camera, Phone, MapPin, AlertTriangle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -22,14 +21,18 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { useAuth } from "@/components/auth-provider"
+import { updateUser, createAuditLog } from "@/lib/api-client"
 
 interface UserProfileProps {
   isEditable?: boolean
 }
 
 export function UserProfile({ isEditable = true }: UserProfileProps) {
+  const { profile, firebaseUser, refreshProfile } = useAuth()
   const [isEditing, setIsEditing] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [avatarPreview, setAvatarPreview] = useState("")
   const [profileData, setProfileData] = useState({
     name: "",
     email: "",
@@ -39,162 +42,102 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
     phoneNumber: "",
     address: "",
     emergencyContact: "",
-    profilePicture: "",
   })
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // Load user data from localStorage on component mount
   useEffect(() => {
-    const userName = localStorage.getItem("userName") || ""
-    const userEmail = localStorage.getItem("userEmail") || ""
-    const userDepartment = localStorage.getItem("userDepartment") || ""
-    const userJobTitle = localStorage.getItem("userJobTitle") || ""
-
-    // Try to get additional profile data if it exists
-    const savedProfileData = localStorage.getItem("userProfileData")
-    let additionalData = {}
-
-    if (savedProfileData) {
-      try {
-        additionalData = JSON.parse(savedProfileData)
-      } catch (error) {
-        console.error("Error parsing profile data:", error)
-      }
-    }
-
+    if (!profile) return
     setProfileData({
-      name: userName,
-      email: userEmail,
-      department: userDepartment,
-      jobTitle: userJobTitle,
-      joinDate: additionalData?.joinDate || "2023-01-15",
-      phoneNumber: additionalData?.phoneNumber || "",
-      address: additionalData?.address || "",
-      emergencyContact: additionalData?.emergencyContact || "",
-      profilePicture: additionalData?.profilePicture || "",
+      name: profile.name || "",
+      email: profile.email || "",
+      department: profile.department || "",
+      jobTitle: profile.jobTitle || "",
+      joinDate: profile.joinDate || new Date().toISOString().split("T")[0],
+      phoneNumber: profile.phoneNumber || "",
+      address: profile.address || "",
+      emergencyContact: profile.emergencyContact || "",
     })
-  }, [])
+    if (firebaseUser?.photoURL && !avatarPreview) {
+      setAvatarPreview(firebaseUser.photoURL)
+    }
+  }, [profile, firebaseUser?.photoURL, avatarPreview])
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target
-    setProfileData((prev) => ({
-      ...prev,
-      [name]: value,
-    }))
+    setProfileData((prev) => ({ ...prev, [name]: value }))
   }
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
+    if (!profile) return
     setIsSaving(true)
-
-    // Save basic user data
-    localStorage.setItem("userName", profileData.name)
-    localStorage.setItem("userDepartment", profileData.department)
-    localStorage.setItem("userJobTitle", profileData.jobTitle)
-
-    // Save additional profile data
-    const additionalData = {
-      joinDate: profileData.joinDate,
-      phoneNumber: profileData.phoneNumber,
-      address: profileData.address,
-      emergencyContact: profileData.emergencyContact,
-      profilePicture: profileData.profilePicture,
-    }
-
-    localStorage.setItem("userProfileData", JSON.stringify(additionalData))
-
-    // Update user in the users list if exists
-    const userEmail = localStorage.getItem("userEmail")
-    const existingUsers = JSON.parse(localStorage.getItem("users") || "[]")
-    const userIndex = existingUsers.findIndex((user: any) => user.email === userEmail)
-
-    if (userIndex !== -1) {
-      existingUsers[userIndex] = {
-        ...existingUsers[userIndex],
+    try {
+      await updateUser(profile.id, {
         name: profileData.name,
         department: profileData.department,
         jobTitle: profileData.jobTitle,
-      }
+        joinDate: profileData.joinDate,
+        phoneNumber: profileData.phoneNumber,
+        address: profileData.address,
+        emergencyContact: profileData.emergencyContact,
+      })
 
-      localStorage.setItem("users", JSON.stringify(existingUsers))
-    }
+      await refreshProfile()
+      await createAuditLog({
+        eventType: "Profile Update",
+        description: `${profileData.name} updated their profile information.`,
+        userRole: profile.role,
+        userName: profileData.name,
+        userEmail: profile.email,
+      }).catch(() => {})
 
-    // Record activity
-    const activities = JSON.parse(localStorage.getItem("recentActivities") || "[]")
-    activities.unshift({
-      id: Date.now().toString(),
-      type: "Profile Update",
-      description: `${profileData.name} updated their profile information.`,
-      timestamp: new Date().toISOString(),
-    })
-    localStorage.setItem("recentActivities", JSON.stringify(activities))
-
-    setTimeout(() => {
-      setIsSaving(false)
       setIsEditing(false)
-
       toast({
         title: "Profile Updated",
-        description: "Your profile has been updated successfully.",
+        description: "Your profile has been saved to the database.",
       })
-    }, 1000)
+    } catch (error) {
+      toast({
+        title: "Update Failed",
+        description: error instanceof Error ? error.message : "Could not update profile.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSaving(false)
+    }
   }
 
-  // Get user initials for avatar
   const getInitials = () => {
     if (!profileData.name) return "U"
-
-    const nameParts = profileData.name.split(" ")
+    const nameParts = profileData.name.trim().split(/\s+/)
     if (nameParts.length === 1) return nameParts[0].charAt(0).toUpperCase()
-
     return (nameParts[0].charAt(0) + nameParts[nameParts.length - 1].charAt(0)).toUpperCase()
   }
 
-  // Handle profile picture upload
   const handleProfilePictureUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-
-    // Check file size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > 5 * 1024 * 1024 || !file.type.startsWith("image/")) {
       toast({
-        title: "File Too Large",
-        description: "Profile picture must be less than 5MB.",
+        title: "Invalid File",
+        description: "Please select an image file under 5MB.",
+        variant: "destructive",
       })
       return
     }
-
-    // Check file type
-    if (!file.type.startsWith("image/")) {
-      toast({
-        title: "Invalid File Type",
-        description: "Please upload an image file.",
-      })
-      return
-    }
-
-    // Convert to base64
     const reader = new FileReader()
     reader.onload = (event) => {
-      setProfileData((prev) => ({
-        ...prev,
-        profilePicture: event.target?.result as string,
-      }))
+      setAvatarPreview(String(event.target?.result || ""))
     }
     reader.readAsDataURL(file)
   }
 
-  // Handle profile picture deletion
   const handleDeleteProfilePicture = () => {
-    setProfileData((prev) => ({
-      ...prev,
-      profilePicture: "",
-    }))
+    setAvatarPreview("")
     setShowDeleteDialog(false)
-
     toast({
       title: "Profile Picture Removed",
-      description: "Your profile picture has been removed.",
+      description: "Avatar preview cleared.",
     })
   }
 
@@ -222,8 +165,8 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
           <div className="flex flex-col items-center space-y-2">
             <div className="relative">
               <Avatar className="h-24 w-24 border-2 border-steel-blue">
-                {profileData.profilePicture ? (
-                  <AvatarImage src={profileData.profilePicture} alt={profileData.name} />
+                {avatarPreview ? (
+                  <AvatarImage src={avatarPreview} alt={profileData.name} />
                 ) : (
                   <AvatarFallback className="bg-navy text-white text-xl">{getInitials()}</AvatarFallback>
                 )}
@@ -242,7 +185,7 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
                         <Upload className="mr-2 h-4 w-4" />
                         Upload Photo
                       </DropdownMenuItem>
-                      {profileData.profilePicture && (
+                      {avatarPreview && (
                         <DropdownMenuItem onClick={() => setShowDeleteDialog(true)}>
                           <Trash2 className="mr-2 h-4 w-4" />
                           Remove Photo
@@ -274,13 +217,7 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
                   Full Name
                 </Label>
                 {isEditing ? (
-                  <Input
-                    id="name"
-                    name="name"
-                    value={profileData.name}
-                    onChange={handleInputChange}
-                    className="border-steel-blue/50"
-                  />
+                  <Input id="name" name="name" value={profileData.name} onChange={handleInputChange} className="border-steel-blue/50" />
                 ) : (
                   <div className="rounded-md border border-steel-blue/30 p-2">{profileData.name}</div>
                 )}
@@ -300,13 +237,7 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
                   Department
                 </Label>
                 {isEditing ? (
-                  <Input
-                    id="department"
-                    name="department"
-                    value={profileData.department}
-                    onChange={handleInputChange}
-                    className="border-steel-blue/50"
-                  />
+                  <Input id="department" name="department" value={profileData.department} onChange={handleInputChange} className="border-steel-blue/50" />
                 ) : (
                   <div className="rounded-md border border-steel-blue/30 p-2">{profileData.department}</div>
                 )}
@@ -318,13 +249,7 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
                   Job Title
                 </Label>
                 {isEditing ? (
-                  <Input
-                    id="jobTitle"
-                    name="jobTitle"
-                    value={profileData.jobTitle}
-                    onChange={handleInputChange}
-                    className="border-steel-blue/50"
-                  />
+                  <Input id="jobTitle" name="jobTitle" value={profileData.jobTitle} onChange={handleInputChange} className="border-steel-blue/50" />
                 ) : (
                   <div className="rounded-md border border-steel-blue/30 p-2">{profileData.jobTitle}</div>
                 )}
@@ -336,39 +261,23 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
                   Join Date
                 </Label>
                 {isEditing ? (
-                  <Input
-                    id="joinDate"
-                    name="joinDate"
-                    type="date"
-                    value={profileData.joinDate}
-                    onChange={handleInputChange}
-                    className="border-steel-blue/50"
-                  />
+                  <Input id="joinDate" name="joinDate" type="date" value={profileData.joinDate} onChange={handleInputChange} className="border-steel-blue/50" />
                 ) : (
                   <div className="rounded-md border border-steel-blue/30 p-2">
-                    {new Date(profileData.joinDate).toLocaleDateString()}
+                    {profileData.joinDate ? new Date(profileData.joinDate).toLocaleDateString() : "Not set"}
                   </div>
                 )}
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="phoneNumber" className="flex items-center text-navy">
-                  <span className="mr-2">📱</span>
+                  <Phone className="mr-2 h-4 w-4 text-steel-blue" />
                   Phone Number
                 </Label>
                 {isEditing ? (
-                  <Input
-                    id="phoneNumber"
-                    name="phoneNumber"
-                    value={profileData.phoneNumber}
-                    onChange={handleInputChange}
-                    placeholder="Enter your phone number"
-                    className="border-steel-blue/50"
-                  />
+                  <Input id="phoneNumber" name="phoneNumber" value={profileData.phoneNumber} onChange={handleInputChange} placeholder="Enter your phone number" className="border-steel-blue/50" />
                 ) : (
-                  <div className="rounded-md border border-steel-blue/30 p-2">
-                    {profileData.phoneNumber || "Not provided"}
-                  </div>
+                  <div className="rounded-md border border-steel-blue/30 p-2">{profileData.phoneNumber || "Not provided"}</div>
                 )}
               </div>
             </div>
@@ -377,32 +286,18 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
               <>
                 <div className="space-y-2">
                   <Label htmlFor="address" className="flex items-center text-navy">
-                    <span className="mr-2">🏠</span>
+                    <MapPin className="mr-2 h-4 w-4 text-steel-blue" />
                     Address
                   </Label>
-                  <Input
-                    id="address"
-                    name="address"
-                    value={profileData.address}
-                    onChange={handleInputChange}
-                    placeholder="Enter your address"
-                    className="border-steel-blue/50"
-                  />
+                  <Input id="address" name="address" value={profileData.address} onChange={handleInputChange} placeholder="Enter your address" className="border-steel-blue/50" />
                 </div>
 
                 <div className="space-y-2">
                   <Label htmlFor="emergencyContact" className="flex items-center text-navy">
-                    <span className="mr-2">⚠️</span>
+                    <AlertTriangle className="mr-2 h-4 w-4 text-steel-blue" />
                     Emergency Contact
                   </Label>
-                  <Input
-                    id="emergencyContact"
-                    name="emergencyContact"
-                    value={profileData.emergencyContact}
-                    onChange={handleInputChange}
-                    placeholder="Name and phone number"
-                    className="border-steel-blue/50"
-                  />
+                  <Input id="emergencyContact" name="emergencyContact" value={profileData.emergencyContact} onChange={handleInputChange} placeholder="Name and phone number" className="border-steel-blue/50" />
                 </div>
               </>
             )}
@@ -415,29 +310,19 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
           <Button variant="outline" onClick={() => setIsEditing(false)}>
             Cancel
           </Button>
-          <Button className="bg-steel-blue hover:bg-steel-blue/90" onClick={handleSaveProfile} disabled={isSaving}>
-            {isSaving ? (
-              <>
-                <span className="animate-spin mr-2">⏳</span>
-                Saving...
-              </>
-            ) : (
-              <>
-                <Save className="mr-2 h-4 w-4" />
-                Save Changes
-              </>
-            )}
+          <Button className="bg-steel-blue hover:bg-steel-blue/90" onClick={() => void handleSaveProfile()} disabled={isSaving}>
+            <Save className="mr-2 h-4 w-4" />
+            {isSaving ? "Saving..." : "Save Changes"}
           </Button>
         </CardFooter>
       )}
 
-      {/* Delete Profile Picture Confirmation Dialog */}
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove Profile Picture?</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to remove your profile picture? This action cannot be undone.
+              Are you sure you want to clear your profile picture preview?
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

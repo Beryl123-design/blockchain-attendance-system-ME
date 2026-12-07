@@ -1,8 +1,7 @@
 "use client"
 
 import type React from "react"
-
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -10,63 +9,59 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "@/components/ui/use-toast"
 import { Toaster } from "@/components/ui/toaster"
+import { createUser, getUsers, createAuditLog, isExpressMode, type AppUser } from "@/lib/api-client"
+import { useAuth } from "@/components/auth-provider"
 
-// Define user type for better type safety
-export interface User {
-  id: string
-  name: string
-  email: string
-  department: string
-  role: string
-  jobTitle: string
-  status: "Active" | "Inactive"
-  dateAdded: string
-  password?: string
-}
+export type User = AppUser
 
-// ECG-specific departments
-const ecgDepartments = [
-  { value: "engineering", label: "Engineering" },
-  { value: "customer_service", label: "Customer Service" },
-  { value: "finance", label: "Finance" },
-  { value: "hr", label: "Human Resources" },
-  { value: "operations", label: "Operations" },
-  { value: "technical", label: "Technical Services" },
-  { value: "metering", label: "Metering" },
-  { value: "distribution", label: "Distribution" },
-  { value: "commercial", label: "Commercial" },
-  { value: "it", label: "Information Technology" },
-  { value: "legal", label: "Legal" },
-  { value: "procurement", label: "Procurement" },
+const departments = [
+  "Engineering",
+  "Customer Service",
+  "Finance",
+  "Human Resources",
+  "Operations",
+  "Technical Services",
+  "Metering",
+  "Distribution",
+  "Commercial",
+  "Information Technology",
+  "Legal",
+  "Procurement",
+  "Administration",
 ]
 
-// ECG-specific roles
-const ecgRoles = [
+const roles = [
   { value: "employee", label: "Employee" },
   { value: "supervisor", label: "Supervisor" },
-  { value: "manager", label: "Manager" },
-  { value: "director", label: "Director" },
   { value: "hr", label: "HR Personnel" },
   { value: "admin", label: "System Administrator" },
 ]
 
 export function AddUserForm() {
+  const { profile } = useAuth()
   const [formData, setFormData] = useState({
     name: "",
     email: "",
-    department: "",
+    department: "Engineering",
     jobTitle: "",
-    userType: "",
+    role: "employee",
     password: "",
   })
-
   const [userCount, setUserCount] = useState(0)
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  // Load user count from localStorage on component mount
+  const refreshCount = useCallback(async () => {
+    try {
+      const list = await getUsers(profile)
+      setUserCount(list.length)
+    } catch {
+      // handled gracefully
+    }
+  }, [profile])
+
   useEffect(() => {
-    const existingUsers = JSON.parse(localStorage.getItem("users") || "[]")
-    setUserCount(existingUsers.length)
-  }, [])
+    void refreshCount()
+  }, [refreshCount])
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target
@@ -77,69 +72,77 @@ export function AddUserForm() {
     setFormData((prev) => ({ ...prev, [name]: value }))
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    // In a real app, we would send this data to the backend
-    console.log("Form submitted:", formData)
-
-    // Create new user object
-    const newUser = {
-      id: Date.now().toString(),
-      name: formData.name,
-      email: formData.email,
-      department: formData.department,
-      role: formData.userType,
-      jobTitle: formData.jobTitle,
-      status: "Active",
-      dateAdded: new Date().toISOString().split("T")[0],
-      password: formData.password, // In a real app, this would be hashed
-    }
-
-    // Get existing users from localStorage
-    const existingUsers = JSON.parse(localStorage.getItem("users") || "[]")
-
-    // Check if user with this email already exists
-    const userExists = existingUsers.some((user: User) => user.email === formData.email)
-
-    if (userExists) {
+    if (!formData.name.trim() || !formData.email.trim()) {
       toast({
-        title: "Error",
-        description: `A user with email ${formData.email} already exists.`,
+        title: "Missing Fields",
+        description: "Name and email are required.",
+        variant: "destructive",
       })
       return
     }
 
-    // Add new user to the list
-    const updatedUsers = [...existingUsers, newUser]
+    setIsSubmitting(true)
+    try {
+      const existingUsers = await getUsers(profile)
+      if (existingUsers.some((u) => u.email.toLowerCase() === formData.email.trim().toLowerCase())) {
+        toast({
+          title: "Duplicate Email",
+          description: `A user with email ${formData.email} already exists.`,
+          variant: "destructive",
+        })
+        return
+      }
 
-    // Save to localStorage
-    localStorage.setItem("users", JSON.stringify(updatedUsers))
+      const created = await createUser({
+        name: formData.name,
+        email: formData.email,
+        department: formData.department || "General",
+        jobTitle: formData.jobTitle || "Staff",
+        role: formData.role || "employee",
+        password: formData.password || undefined,
+        status: "Active",
+      })
 
-    // Update user count
-    setUserCount(updatedUsers.length)
+      await createAuditLog({
+        eventType: "User Management",
+        description: `Created user account for ${created.name} (${created.role})`,
+        userRole: profile?.role,
+        userName: profile?.name,
+        userEmail: profile?.email,
+      }).catch(() => {})
 
-    // Show success message
-    toast({
-      title: "User Added",
-      description: `${formData.name} has been added successfully. They can now log in with their email and password.`,
-    })
+      setUserCount(existingUsers.length + 1)
+      toast({
+        title: "User Added",
+        description: `${created.name} has been saved to the database.`,
+      })
 
-    // Reset form
-    setFormData({
-      name: "",
-      email: "",
-      department: "",
-      role: "",
-      userType: "",
-      password: "",
-    })
+      setFormData({
+        name: "",
+        email: "",
+        department: "Engineering",
+        jobTitle: "",
+        role: "employee",
+        password: "",
+      })
+    } catch (error) {
+      toast({
+        title: "Failed to Add User",
+        description: error instanceof Error ? error.message : "Could not create user.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Add New User</CardTitle>
-        <CardDescription>Add a new employee to the system. Total users: {userCount}</CardDescription>
+        <CardDescription>Add a new employee to the database. Total users: {userCount}</CardDescription>
       </CardHeader>
       <form onSubmit={handleSubmit}>
         <CardContent className="space-y-4">
@@ -161,7 +164,7 @@ export function AddUserForm() {
                 id="email"
                 name="email"
                 type="email"
-                placeholder="john.doe@ecggh.com"
+                placeholder="john.doe@company.com"
                 value={formData.email}
                 onChange={handleChange}
                 required
@@ -174,9 +177,9 @@ export function AddUserForm() {
                   <SelectValue placeholder="Select department" />
                 </SelectTrigger>
                 <SelectContent>
-                  {ecgDepartments.map((dept) => (
-                    <SelectItem key={dept.value} value={dept.value}>
-                      {dept.label}
+                  {departments.map((dept) => (
+                    <SelectItem key={dept} value={dept}>
+                      {dept}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -193,25 +196,27 @@ export function AddUserForm() {
                 required
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Temporary Password</Label>
-              <Input
-                id="password"
-                name="password"
-                type="password"
-                value={formData.password}
-                onChange={handleChange}
-                required
-              />
-            </div>
+            {isExpressMode() && (
+              <div className="space-y-2">
+                <Label htmlFor="password">Temporary Password</Label>
+                <Input
+                  id="password"
+                  name="password"
+                  type="password"
+                  value={formData.password}
+                  onChange={handleChange}
+                  required
+                />
+              </div>
+            )}
             <div className="space-y-2">
               <Label htmlFor="user-type">User Role</Label>
-              <Select value={formData.userType} onValueChange={(value) => handleSelectChange("userType", value)}>
+              <Select value={formData.role} onValueChange={(value) => handleSelectChange("role", value)}>
                 <SelectTrigger id="user-type">
                   <SelectValue placeholder="Select user role" />
                 </SelectTrigger>
                 <SelectContent>
-                  {ecgRoles.map((role) => (
+                  {roles.map((role) => (
                     <SelectItem key={role.value} value={role.value}>
                       {role.label}
                     </SelectItem>
@@ -222,7 +227,9 @@ export function AddUserForm() {
           </div>
         </CardContent>
         <CardFooter>
-          <Button type="submit">Add User</Button>
+          <Button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? "Saving..." : "Add User"}
+          </Button>
         </CardFooter>
       </form>
       <Toaster />

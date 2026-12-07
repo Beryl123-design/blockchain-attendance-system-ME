@@ -1,7 +1,6 @@
 "use client"
 
 import type React from "react"
-
 import { useState, useEffect } from "react"
 import { CalendarIcon, Loader2 } from "lucide-react"
 import { format } from "date-fns"
@@ -14,17 +13,20 @@ import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { toast } from "@/components/ui/use-toast"
 import { cn } from "@/lib/utils"
+import { createLeaveApplication, createAuditLog } from "@/lib/api-client"
+import { useAuth } from "@/components/auth-provider"
 
 const leaveTypes = [
-  { value: "annual", label: "Annual Leave" },
-  { value: "sick", label: "Sick Leave" },
-  { value: "emergency", label: "Emergency Leave" },
-  { value: "unpaid", label: "Unpaid Leave" },
-  { value: "maternity", label: "Maternity Leave" },
-  { value: "paternity", label: "Paternity Leave" },
+  { value: "Annual Leave", label: "Annual Leave" },
+  { value: "Sick Leave", label: "Sick Leave" },
+  { value: "Emergency Leave", label: "Emergency Leave" },
+  { value: "Unpaid Leave", label: "Unpaid Leave" },
+  { value: "Maternity Leave", label: "Maternity Leave" },
+  { value: "Paternity Leave", label: "Paternity Leave" },
 ]
 
 export function LeaveForm() {
+  const { profile } = useAuth()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [formData, setFormData] = useState({
     type: "",
@@ -42,38 +44,27 @@ export function LeaveForm() {
 
   const [isFormValid, setIsFormValid] = useState(false)
 
-  // Validate form whenever form data changes
   useEffect(() => {
-    const newErrors = {
-      type: "",
-      startDate: "",
-      endDate: "",
-      reason: "",
-    }
-
+    const newErrors = { type: "", startDate: "", endDate: "", reason: "" }
     let valid = true
 
     if (!formData.type) {
       newErrors.type = "Please select a leave type"
       valid = false
     }
-
     if (!formData.startDate) {
       newErrors.startDate = "Please select a start date"
       valid = false
     }
-
     if (!formData.endDate) {
       newErrors.endDate = "Please select an end date"
       valid = false
     }
-
     if (formData.startDate && formData.endDate && formData.startDate > formData.endDate) {
       newErrors.endDate = "End date cannot be before start date"
       valid = false
     }
-
-    if (!formData.reason || formData.reason.length < 10) {
+    if (!formData.reason || formData.reason.trim().length < 10) {
       newErrors.reason = "Reason must be at least 10 characters"
       valid = false
     }
@@ -84,43 +75,43 @@ export function LeaveForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-
-    if (!isFormValid) return
+    if (!isFormValid || !formData.startDate || !formData.endDate || !profile) return
 
     setIsSubmitting(true)
     try {
-      // In a real app, this would be an API call
-      await new Promise((resolve) => setTimeout(resolve, 1500))
-
-      // Calculate number of days
       const days =
-        formData.startDate && formData.endDate
-          ? Math.ceil((formData.endDate.getTime() - formData.startDate.getTime()) / (1000 * 60 * 60 * 24)) + 1
-          : 0
+        Math.ceil((formData.endDate.getTime() - formData.startDate.getTime()) / (1000 * 60 * 60 * 24)) + 1
 
-      console.log("Form submitted successfully:", {
-        ...formData,
+      await createLeaveApplication({
+        userId: profile.uid,
+        userName: profile.name,
+        department: profile.department,
+        leaveType: formData.type,
+        startDate: format(formData.startDate, "yyyy-MM-dd"),
+        endDate: format(formData.endDate, "yyyy-MM-dd"),
         days,
+        reason: formData.reason,
       })
 
-      // Show success message
+      await createAuditLog({
+        eventType: "Leave Application",
+        description: `${profile.name} submitted a ${formData.type} request for ${days} day(s)`,
+        userRole: profile.role,
+        userName: profile.name,
+        userEmail: profile.email,
+      }).catch(() => {})
+
       toast({
         title: "Leave application submitted",
-        description: `Your application for ${days} day${days !== 1 ? "s" : ""} has been sent for approval.`,
+        description: `Your application for ${days} day${days !== 1 ? "s" : ""} has been saved for review.`,
       })
 
-      // Reset form
-      setFormData({
-        type: "",
-        startDate: undefined,
-        endDate: undefined,
-        reason: "",
-      })
+      setFormData({ type: "", startDate: undefined, endDate: undefined, reason: "" })
     } catch (error) {
-      console.error("Error submitting form:", error)
       toast({
-        title: "Error",
-        description: "Failed to submit leave application. Please try again.",
+        title: "Submission Failed",
+        description: error instanceof Error ? error.message : "Failed to submit leave application.",
+        variant: "destructive",
       })
     } finally {
       setIsSubmitting(false)
@@ -153,7 +144,6 @@ export function LeaveForm() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {/* Start Date */}
             <div className="space-y-2">
               <Label htmlFor="startDate">Start Date</Label>
               <Popover>
@@ -162,10 +152,7 @@ export function LeaveForm() {
                     id="startDate"
                     type="button"
                     variant="outline"
-                    className={cn(
-                      "w-full justify-start text-left font-normal",
-                      !formData.startDate && "text-muted-foreground",
-                    )}
+                    className={cn("w-full justify-start text-left font-normal", !formData.startDate && "text-muted-foreground")}
                   >
                     <CalendarIcon className="mr-2 h-4 w-4" />
                     {formData.startDate ? format(formData.startDate, "PPP") : <span>Select start date</span>}
@@ -183,7 +170,6 @@ export function LeaveForm() {
               {errors.startDate && <p className="text-sm text-red-500">{errors.startDate}</p>}
             </div>
 
-            {/* End Date */}
             <div className="space-y-2">
               <Label htmlFor="endDate">End Date</Label>
               <Popover>
@@ -192,10 +178,7 @@ export function LeaveForm() {
                     id="endDate"
                     type="button"
                     variant="outline"
-                    className={cn(
-                      "w-full justify-start text-left font-normal",
-                      !formData.endDate && "text-muted-foreground",
-                    )}
+                    className={cn("w-full justify-start text-left font-normal", !formData.endDate && "text-muted-foreground")}
                   >
                     <CalendarIcon className="mr-2 h-4 w-4" />
                     {formData.endDate ? format(formData.endDate, "PPP") : <span>Select end date</span>}
@@ -215,7 +198,6 @@ export function LeaveForm() {
             </div>
           </div>
 
-          {/* Display calculated days if both dates are selected */}
           {formData.startDate && formData.endDate && (
             <div className="rounded-md bg-muted p-3">
               <p className="text-sm">
@@ -241,7 +223,7 @@ export function LeaveForm() {
           </div>
         </CardContent>
         <CardFooter>
-          <Button type="submit" disabled={isSubmitting || !isFormValid}>
+          <Button type="submit" disabled={isSubmitting || !isFormValid || !profile}>
             {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Submit Application
           </Button>

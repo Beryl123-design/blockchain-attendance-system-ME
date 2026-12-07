@@ -1,758 +1,509 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import type React from "react"
+import { useState, useEffect, useCallback } from "react"
 import { useRouter } from "next/navigation"
-import {
-  AlertCircle,
-  Bell,
-  Calendar,
-  CheckCircle,
-  Clock,
-  FileText,
-  Home,
-  LogOut,
-  Menu,
-  User,
-  Settings,
-  ChevronLeft,
-  ChevronRight,
-  BarChart2,
-  Activity,
-} from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
-import { TimeTracking } from "@/components/time-tracking"
-import { LeaveForm } from "@/components/leave-form"
-import { AttendanceHistory } from "@/components/attendance-history"
-import { UserProfile } from "@/components/user-profile"
-import { Switch } from "@/components/ui/switch"
+import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { Switch } from "@/components/ui/switch"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "@/components/ui/use-toast"
-import { Toaster } from "@/components/ui/toaster"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { usePermissions } from "@/hooks/use-permissions"
+  LayoutDashboard,
+  Clock,
+  Calendar,
+  UserIcon,
+  Settings,
+  LogOut,
+  AlertTriangle,
+  History,
+  BarChart,
+  Shield,
+  RefreshCw,
+  Save,
+  Send,
+} from "lucide-react"
+import { TimeTracking } from "@/components/time-tracking"
+import { AttendanceHistory } from "@/components/attendance-history"
+import { LeaveForm } from "@/components/leave-form"
+import { UserProfile } from "@/components/user-profile"
+import { EmployeeAnalytics } from "@/components/employee-analytics"
+import { CybersecurityAwareness } from "@/components/cybersecurity-awareness"
+import { NotificationsPanel } from "@/components/notifications-panel"
+import { useAuth } from "@/components/auth-provider"
+import {
+  getAttendanceRecords,
+  getLeaveApplications,
+  getAuditLogs,
+  getSettings,
+  saveSettings,
+  createIssue,
+  createAuditLog,
+  type AttendanceRecord,
+  type LeaveApplication,
+  type AuditLogRecord,
+} from "@/lib/api-client"
 
 interface UserSettings {
-  notifications: {
-    email: boolean
-    inApp: boolean
-  }
-  display: {
-    darkMode: boolean
-    compactView: boolean
-  }
+  emailNotifications: boolean
+  clockInReminders: boolean
+  leaveUpdates: boolean
+  themePreference: string
+  language: string
 }
 
-export default function EmployeeDashboard() {
+const DEFAULT_USER_SETTINGS: UserSettings = {
+  emailNotifications: true,
+  clockInReminders: true,
+  leaveUpdates: true,
+  themePreference: "system",
+  language: "en",
+}
+
+export function EmployeeDashboard() {
   const router = useRouter()
-  const { userRole, can } = usePermissions()
+  const { profile, signOutUser } = useAuth()
   const [activeTab, setActiveTab] = useState("dashboard")
-  const [activeDashboardTab, setActiveDashboardTab] = useState("overview")
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const [settingsChanged, setSettingsChanged] = useState(false)
-  const [userSettings, setUserSettings] = useState<UserSettings>({
-    notifications: {
-      email: true,
-      inApp: true,
-    },
-    display: {
-      darkMode: false,
-      compactView: false,
-    },
-  })
-  const [recentActivities, setRecentActivities] = useState<any[]>([])
-  const [isCheckedIn, setIsCheckedIn] = useState(false)
-  const [showCheckInReminder, setShowCheckInReminder] = useState(false)
+  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([])
+  const [leaveApplications, setLeaveApplications] = useState<LeaveApplication[]>([])
+  const [recentActivities, setRecentActivities] = useState<AuditLogRecord[]>([])
+  const [userSettings, setUserSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS)
+  const [isLoading, setIsLoading] = useState(false)
+  const [isSavingSettings, setIsSavingSettings] = useState(false)
 
-  // Get user info from localStorage safely after mount
-  const [userEmail, setUserEmail] = useState("")
-  const [userName, setUserName] = useState("")
-  const userInitials =
-    userName
-      .split(" ")
-      .map((n) => n[0])
-      .join("")
-      .toUpperCase() || userEmail.charAt(0).toUpperCase()
+  // Issue submission state
+  const [issueType, setIssueType] = useState("Attendance Discrepancy")
+  const [issuePriority, setIssuePriority] = useState<"low" | "medium" | "high">("medium")
+  const [issueDescription, setIssueDescription] = useState("")
+  const [isSubmittingIssue, setIsSubmittingIssue] = useState(false)
+
+  const loadData = useCallback(async () => {
+    if (!profile) return
+    setIsLoading(true)
+    try {
+      const [attRes, leaveRes, logs, savedSettings] = await Promise.all([
+        getAttendanceRecords({ userId: profile.uid }),
+        getLeaveApplications({ userId: profile.uid }),
+        getAuditLogs({ max: 15 }),
+        getSettings<UserSettings>(`user_${profile.uid}`, DEFAULT_USER_SETTINGS),
+      ])
+      setAttendanceRecords(attRes.records)
+      setLeaveApplications(leaveRes.applications)
+      setRecentActivities(logs)
+      setUserSettings(savedSettings)
+    } catch (error) {
+      console.error("Failed to load employee dashboard data:", error)
+    } finally {
+      setIsLoading(false)
+    }
+  }, [profile])
 
   useEffect(() => {
-    setUserEmail(localStorage.getItem("userEmail") || "")
-    setUserName(localStorage.getItem("userName") || "")
-  }, [])
-
-  // Function to refresh activities
-  const refreshActivities = () => {
-    const allActivities = JSON.parse(localStorage.getItem("recentActivities") || "[]")
-    const userActivities = allActivities.filter((activity: any) => {
-      // Check if the activity is related to the current user or is a system activity
-      return (
-        activity.userEmail === userEmail ||
-        (activity.description && activity.description.includes(userName)) ||
-        activity.type === "System"
-      )
-    })
-    setRecentActivities(userActivities.slice(0, 5))
-  }
-
-  // Function to check if user is checked in
-  const checkUserCheckedInStatus = () => {
-    const attendanceHistory = JSON.parse(localStorage.getItem("attendanceHistory") || "[]")
-    const today = new Date().toISOString().split("T")[0]
-    const todayRecord = attendanceHistory.find(
-      (record: any) => record.employeeEmail === userEmail && record.date === today && record.status === "In Progress",
-    )
-
-    return !!todayRecord
-  }
-
-  // Load settings, activities, and check-in status on component mount
-  useEffect(() => {
-    // Load user settings if they exist
-    const savedSettings = localStorage.getItem(`userSettings_${userEmail}`)
-    if (savedSettings) {
-      try {
-        setUserSettings(JSON.parse(savedSettings))
-      } catch (error) {
-        console.error("Error parsing user settings:", error)
-      }
-    }
-
-    // Check if user is already checked in today
-    const isUserCheckedIn = checkUserCheckedInStatus()
-    setIsCheckedIn(isUserCheckedIn)
-
-    // If not checked in, show reminder after 30 seconds
-    if (!isUserCheckedIn) {
-      const timer = setTimeout(() => {
-        // Check again before showing reminder in case user checked in during the timeout
-        if (!checkUserCheckedInStatus()) {
-          setShowCheckInReminder(true)
-        }
-      }, 30000)
-
-      return () => clearTimeout(timer)
-    }
-
-    // Initial load of activities
-    refreshActivities()
-
-    // Set up interval to refresh activities and check-in status
-    const intervalId = setInterval(() => {
-      refreshActivities()
-
-      // Check if user has checked in
-      const updatedCheckedInStatus = checkUserCheckedInStatus()
-      setIsCheckedIn(updatedCheckedInStatus)
-
-      // If user is now checked in, hide the reminder
-      if (updatedCheckedInStatus) {
-        setShowCheckInReminder(false)
-      }
-    }, 5000) // Refresh every 5 seconds for more real-time updates
-
-    return () => clearInterval(intervalId)
-  }, [userEmail, userName])
-
-  // Apply dark mode if enabled
-  useEffect(() => {
-    if (userSettings.display.darkMode) {
-      document.documentElement.classList.add("dark")
-    } else {
-      document.documentElement.classList.remove("dark")
-    }
-  }, [userSettings.display.darkMode])
+    loadData()
+  }, [loadData])
 
   const handleSignOut = async () => {
-    // Record sign out activity
-    recordActivity("User logout", `${userName} signed out`)
-
-    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {})
-    localStorage.removeItem("userRole")
-    localStorage.removeItem("userEmail")
-    localStorage.removeItem("userName")
-    router.push("/")
-  }
-
-  const toggleSidebar = () => {
-    setSidebarCollapsed(!sidebarCollapsed)
-  }
-
-  const handleSettingChange = (category: keyof UserSettings, setting: string, value: boolean) => {
-    setUserSettings((prev) => ({
-      ...prev,
-      [category]: {
-        ...prev[category],
-        [setting]: value,
-      },
-    }))
-  }
-
-  const handleSaveSettings = () => {
-    // Save settings to localStorage with user-specific key
-    localStorage.setItem(`userSettings_${userEmail}`, JSON.stringify(userSettings))
-
-    // Record activity
-    recordActivity("Settings Update", `${userName} updated their settings`)
-
-    setSettingsChanged(true)
-
-    toast({
-      title: "Settings Saved",
-      description: "Your settings have been saved successfully.",
-    })
-
-    // Reset the success message after 3 seconds
-    setTimeout(() => {
-      setSettingsChanged(false)
-    }, 3000)
-  }
-
-  // Function to record user activity
-  const recordActivity = (type: string, description: string) => {
-    const activities = JSON.parse(localStorage.getItem("recentActivities") || "[]")
-    activities.unshift({
-      id: Date.now().toString(),
-      type,
-      description,
-      timestamp: new Date().toISOString(),
-      userEmail,
-      userName,
-    })
-
-    // Keep only the most recent 100 activities
-    if (activities.length > 100) {
-      activities.pop()
+    if (profile) {
+      await createAuditLog({
+        eventType: "Logout",
+        description: `${profile.name} signed out`,
+        userRole: profile.role,
+        userName: profile.name,
+        userEmail: profile.email,
+      }).catch(() => {})
     }
-
-    localStorage.setItem("recentActivities", JSON.stringify(activities))
-
-    // Immediately refresh activities after recording a new one
-    refreshActivities()
+    await signOutUser()
+    router.replace("/")
   }
 
-  const getActivityIcon = (type: string) => {
-    switch (type) {
-      case "User login":
-      case "User logout":
-      case "Admin login":
-        return <User className="w-4 h-4 text-steel-blue" />
-      case "Attendance":
-        return <Clock className="w-4 h-4 text-steel-blue" />
-      case "Leave request":
-        return <Calendar className="w-4 h-4 text-steel-blue" />
-      case "Settings Update":
-        return <Settings className="w-4 h-4 text-steel-blue" />
-      case "System":
-        return <Bell className="w-4 h-4 text-steel-blue" />
-      default:
-        return <FileText className="w-4 h-4 text-steel-blue" />
+  const handleSaveSettings = async () => {
+    if (!profile) return
+    setIsSavingSettings(true)
+    try {
+      await saveSettings(`user_${profile.uid}`, "user", userSettings)
+      await createAuditLog({
+        eventType: "Settings Updated",
+        description: `${profile.name} updated personal notification preferences`,
+        userRole: profile.role,
+        userName: profile.name,
+        userEmail: profile.email,
+      })
+      toast({
+        title: "Settings Saved",
+        description: "Your preferences have been updated.",
+      })
+    } catch (error: any) {
+      toast({
+        title: "Error Saving Settings",
+        description: error?.message || "Could not save your preferences.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSavingSettings(false)
     }
   }
+
+  const handleReportIssue = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!profile) return
+    if (!issueDescription.trim()) {
+      toast({
+        title: "Missing Description",
+        description: "Please describe the issue before submitting.",
+        variant: "destructive",
+      })
+      return
+    }
+    setIsSubmittingIssue(true)
+    try {
+      await createIssue({
+        title: issueType,
+        issueType,
+        description: issueDescription.trim(),
+        priority: issuePriority,
+        reporterName: profile.name,
+        department: profile.department,
+      })
+      await createAuditLog({
+        eventType: "Issue Reported",
+        description: `${profile.name} reported a ${issueType} issue`,
+        userRole: profile.role,
+        userName: profile.name,
+        userEmail: profile.email,
+      })
+      setIssueDescription("")
+      toast({
+        title: "Issue Submitted",
+        description: "Your issue has been logged for administrator review.",
+      })
+      loadData()
+    } catch (error: any) {
+      toast({
+        title: "Submission Failed",
+        description: error?.message || "Could not submit your issue.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSubmittingIssue(false)
+    }
+  }
+
+  const today = new Date().toISOString().split("T")[0]
+  const currentMonthPrefix = today.slice(0, 7)
+  const todayRecord = attendanceRecords.find((r) => r.date === today)
+  const monthlyDaysPresent = new Set(
+    attendanceRecords.filter((r) => r.date.startsWith(currentMonthPrefix)).map((r) => r.date),
+  ).size
+  const approvedLeaveDays = leaveApplications
+    .filter((l) => l.status === "approved")
+    .reduce((sum, l) => sum + (Number(l.days) || 0), 0)
+  const remainingLeaveBalance = Math.max(0, 21 - approvedLeaveDays)
+  const pendingLeaves = leaveApplications.filter((l) => l.status === "pending").length
+
+  const userName = profile?.name || "Employee"
+  const userEmail = profile?.email || ""
+
+  const navItems = [
+    { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { id: "time-tracking", label: "Time Tracking", icon: Clock },
+    { id: "history", label: "Attendance History", icon: History },
+    { id: "leave", label: "Leave Requests", icon: Calendar },
+    { id: "analytics", label: "My Analytics", icon: BarChart },
+    { id: "issues", label: "Report Issue", icon: AlertTriangle },
+    { id: "security", label: "Security Tips", icon: Shield },
+    { id: "profile", label: "Profile", icon: UserIcon },
+    { id: "settings", label: "Settings", icon: Settings },
+  ]
 
   return (
-    <div className={`flex min-h-screen flex-col bg-light-gray ${userSettings.display.compactView ? "text-sm" : ""}`}>
-      <header className="sticky top-0 z-10 flex items-center h-16 gap-4 px-4 text-white border-b bg-steel-blue md:px-6">
-        <Sheet>
-          <SheetTrigger asChild>
-            <Button variant="outline" size="icon" className="text-white border-white md:hidden hover:bg-steel-blue/80">
-              <Menu className="w-5 h-5" />
-              <span className="sr-only">Toggle navigation menu</span>
-            </Button>
-          </SheetTrigger>
-          <SheetContent side="left" className="w-[85vw] max-w-[300px] bg-navy text-white p-0">
-            <div className="flex items-center h-16 px-4 border-b border-white/10">
-              <h2 className="text-xl font-semibold">Employee Dashboard</h2>
+    <div className="flex min-h-screen bg-slate-50">
+      {/* Sidebar */}
+      <aside className="w-64 bg-white border-r hidden md:flex flex-col">
+        <div className="p-6 border-b">
+          <div className="flex items-center space-x-3">
+            <Avatar className="h-10 w-10 bg-steel-blue text-white">
+              <AvatarFallback className="bg-steel-blue text-white">
+                {userName
+                  .split(" ")
+                  .map((n) => n[0])
+                  .join("")
+                  .slice(0, 2)
+                  .toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0">
+              <p className="font-semibold text-sm truncate">{userName}</p>
+              <p className="text-xs text-muted-foreground truncate">{userEmail}</p>
+              <Badge variant="outline" className="mt-1 text-[10px]">
+                {profile?.department || "General"}
+              </Badge>
             </div>
-            <nav className="grid gap-1 p-4 text-lg font-medium">
-              <Button
-                variant="ghost"
-                className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                onClick={() => {
-                  setActiveTab("dashboard")
-                  const element = document.querySelector("[data-radix-collection-item]");
-                  if (element instanceof HTMLElement) {
-                    element.click();
-                  }
-                }}
-              >
-                <Home className="w-5 h-5" />
-                Dashboard
-              </Button>
-              <Button
-                variant="ghost"
-                className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                onClick={() => {
-                  setActiveTab("profile")
-                  const element = document.querySelector("[data-radix-collection-item]");
-                  if (element instanceof HTMLElement) {
-                    element.click();
-                  }
-                }}
-              >
-                <User className="w-5 h-5" />
-                My Profile
-              </Button>
-              <Button
-                variant="ghost"
-                className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                onClick={() => {
-                  setActiveTab("attendance")
-                  const element = document.querySelector("[data-radix-collection-item]");
-                  if (element instanceof HTMLElement) {
-                    element.click();
-                  }
-                }}
-              >
-                <FileText className="w-5 h-5" />
-                My Attendance
-              </Button>
-              <Button
-                variant="ghost"
-                className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                onClick={() => {
-                  setActiveTab("leave")
-                  const element = document.querySelector("[data-radix-collection-item]");
-                  if (element instanceof HTMLElement) {
-                    element.click();
-                  }
-                }}
-              >
-                <Calendar className="w-5 h-5" />
-                Apply for Leave
-              </Button>
-              <Button
-                variant="ghost"
-                className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                onClick={() => {
-                  setActiveTab("issues")
-                  const element = document.querySelector("[data-radix-collection-item]");
-                  if (element instanceof HTMLElement) {
-                    element.click();
-                  }
-                }}
-              >
-                <AlertCircle className="w-5 h-5" />
-                Report Issue
-              </Button>
-              <Button
-                variant="ghost"
-                className="justify-start h-12 gap-2 text-white hover:bg-navy/80"
-                onClick={() => {
-                  setActiveTab("settings");
-                  (document.querySelector("[data-radix-collection-item]") as HTMLElement)?.click()
-                }}
-              >
-                <Settings className="w-5 h-5" />
-                Settings
-              </Button>
-            </nav>
-          </SheetContent>
-        </Sheet>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="text-white hover:bg-steel-blue/80 md:hidden"
-          onClick={toggleSidebar}
-        >
-          {sidebarCollapsed ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
-        </Button>
-        <div className="flex items-center gap-2">
-          <Clock className="w-6 h-6" />
-          <span className="text-lg font-semibold">Attendance System</span>
+          </div>
         </div>
-        <div className="flex items-center gap-4 ml-auto">
-          <Button variant="outline" size="icon" className="text-white border-white bg-navy hover:bg-navy/80">
-            <Bell className="w-5 h-5" />
-            <span className="sr-only">Notifications</span>
+
+        <nav className="flex-1 p-4 space-y-1">
+          {navItems.map((item) => {
+            const Icon = item.icon
+            return (
+              <Button
+                key={item.id}
+                variant={activeTab === item.id ? "default" : "ghost"}
+                className={`w-full justify-start ${
+                  activeTab === item.id ? "bg-steel-blue hover:bg-steel-blue/90 text-white" : ""
+                }`}
+                onClick={() => setActiveTab(item.id)}
+              >
+                <Icon className="mr-2 h-4 w-4" />
+                {item.label}
+              </Button>
+            )
+          })}
+        </nav>
+
+        <div className="p-4 border-t">
+          <Button variant="outline" className="w-full justify-start text-red-600 hover:text-red-700" onClick={handleSignOut}>
+            <LogOut className="mr-2 h-4 w-4" />
+            Sign Out
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Avatar className="border-2 border-white cursor-pointer">
-                <AvatarImage src="/placeholder.svg" alt="User" />
-                <AvatarFallback className="text-white bg-navy">{userInitials}</AvatarFallback>
-              </Avatar>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuLabel>{userName}</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => setActiveTab("profile")}>
-                <User className="w-4 h-4 mr-2" />
-                My Profile
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setActiveTab("settings")}>
-                <Settings className="w-4 h-4 mr-2" />
-                Settings
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={handleSignOut}>
-                <LogOut className="w-4 h-4 mr-2" />
-                Sign Out
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
-      </header>
-      <div className="flex flex-1">
-        <aside
-          className={`hidden md:block border-r bg-navy text-white transition-all duration-300 ${sidebarCollapsed ? "w-16" : "w-64"}`}
-        >
-          <div className="flex justify-end p-2">
-            <Button variant="ghost" size="icon" className="text-white hover:bg-navy/80" onClick={toggleSidebar}>
-              {sidebarCollapsed ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="bg-white border-b px-6 py-4 flex items-center justify-between">
+          <div>
+            <h1 className="text-xl font-bold text-steel-blue">
+              {navItems.find((i) => i.id === activeTab)?.label || "Employee Dashboard"}
+            </h1>
+            <p className="text-sm text-muted-foreground">Welcome back, {userName}</p>
+          </div>
+          <div className="flex items-center space-x-3">
+            <Button variant="outline" size="sm" onClick={loadData} disabled={isLoading}>
+              <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? "animate-spin" : ""}`} />
+              Refresh
+            </Button>
+            <NotificationsPanel />
+            <Button variant="ghost" size="sm" className="md:hidden text-red-600" onClick={handleSignOut}>
+              <LogOut className="h-4 w-4" />
             </Button>
           </div>
-          <nav className="grid gap-2 p-4 text-sm font-medium">
-            <Button
-              variant={activeTab === "dashboard" ? "secondary" : "ghost"}
-              className={`justify-start gap-2 ${activeTab === "dashboard" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"}`}
-              onClick={() => setActiveTab("dashboard")}
-            >
-              <Home className="w-5 h-5" />
-              {!sidebarCollapsed && <span>Dashboard</span>}
-            </Button>
-            <Button
-              variant={activeTab === "profile" ? "secondary" : "ghost"}
-              className={`justify-start gap-2 ${activeTab === "profile" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"}`}
-              onClick={() => setActiveTab("profile")}
-            >
-              <User className="w-5 h-5" />
-              {!sidebarCollapsed && <span>My Profile</span>}
-            </Button>
-            <Button
-              variant={activeTab === "attendance" ? "secondary" : "ghost"}
-              className={`justify-start gap-2 ${activeTab === "attendance" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"}`}
-              onClick={() => setActiveTab("attendance")}
-            >
-              <FileText className="w-5 h-5" />
-              {!sidebarCollapsed && <span>My Attendance</span>}
-            </Button>
-            <Button
-              variant={activeTab === "leave" ? "secondary" : "ghost"}
-              className={`justify-start gap-2 ${activeTab === "leave" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"}`}
-              onClick={() => setActiveTab("leave")}
-            >
-              <Calendar className="w-5 h-5" />
-              {!sidebarCollapsed && <span>Apply for Leave</span>}
-            </Button>
-            <Button
-              variant={activeTab === "issues" ? "secondary" : "ghost"}
-              className={`justify-start gap-2 ${activeTab === "issues" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"}`}
-              onClick={() => setActiveTab("issues")}
-            >
-              <AlertCircle className="w-5 h-5" />
-              {!sidebarCollapsed && <span>Report Issue</span>}
-            </Button>
-            <Button
-              variant={activeTab === "settings" ? "secondary" : "ghost"}
-              className={`justify-start gap-2 ${activeTab === "settings" ? "bg-steel-blue text-white" : "text-white hover:bg-navy/80"}`}
-              onClick={() => setActiveTab("settings")}
-            >
-              <Settings className="w-5 h-5" />
-              {!sidebarCollapsed && <span>Settings</span>}
-            </Button>
-          </nav>
-        </aside>
-        <main className="flex-1 p-4 md:p-6">
-          <div className="grid gap-4">
-            {showCheckInReminder && !isCheckedIn && (
-              <Alert className="border-yellow-300 bg-yellow-50">
-                <AlertCircle className="w-4 h-4 text-yellow-800" />
-                <AlertTitle className="text-yellow-800">Attendance Reminder</AlertTitle>
-                <AlertDescription className="text-yellow-700">
-                  You haven't checked in yet today. Please check in to record your attendance.
-                </AlertDescription>
-              </Alert>
-            )}
+        </header>
 
-            {activeTab === "dashboard" && (
-              <div className="grid gap-4">
-                <div className="flex items-center justify-between">
-                  <h1 className="text-2xl font-bold text-navy">Employee Dashboard</h1>
-                  <Badge variant="outline" className="border-navy text-navy">
-                    Employee
-                  </Badge>
+        <div className="md:hidden flex overflow-x-auto bg-white border-b px-4 py-2 gap-2">
+          {navItems.map((item) => (
+            <Button
+              key={item.id}
+              size="sm"
+              variant={activeTab === item.id ? "default" : "outline"}
+              className={activeTab === item.id ? "bg-steel-blue text-white shrink-0" : "shrink-0"}
+              onClick={() => setActiveTab(item.id)}
+            >
+              {item.label}
+            </Button>
+          ))}
+        </div>
+
+        <main className="flex-1 p-6 space-y-6">
+          {activeTab === "dashboard" && (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm font-medium text-muted-foreground">Today&apos;s Status</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-2xl font-bold capitalize">
+                      {todayRecord ? todayRecord.status : "Not Clocked In"}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {todayRecord
+                        ? `Clocked in at ${new Date(todayRecord.checkIn).toLocaleTimeString()}`
+                        : "Use Time Tracking below to start your shift"}
+                    </p>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm font-medium text-muted-foreground">Days Present This Month</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-2xl font-bold text-steel-blue">{monthlyDaysPresent}</div>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Verified records in {currentMonthPrefix}
+                    </p>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm font-medium text-muted-foreground">Annual Leave Balance</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-2xl font-bold text-green-600">{remainingLeaveBalance} days</div>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {pendingLeaves > 0 ? `${pendingLeaves} pending request(s)` : `${approvedLeaveDays} day(s) approved`}
+                    </p>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="lg:col-span-2">
+                  <TimeTracking employeeRole="employee" />
                 </div>
 
-                {/* Dashboard Tabs - Consistent with admin dashboard */}
-                <Tabs defaultValue="overview" value={activeDashboardTab} onValueChange={setActiveDashboardTab}>
-                  <TabsList className="grid w-full grid-cols-3 mb-4">
-                    <TabsTrigger value="overview" className="flex items-center gap-2">
-                      <BarChart2 className="w-4 h-4" />
-                      Overview
-                    </TabsTrigger>
-                    <TabsTrigger value="attendance" className="flex items-center gap-2">
-                      <Clock className="w-4 h-4" />
-                      My Attendance
-                    </TabsTrigger>
-                    <TabsTrigger value="activity" className="flex items-center gap-2">
-                      <Activity className="w-4 h-4" />
-                      Activity
-                    </TabsTrigger>
-                  </TabsList>
-
-                  {/* Overview Tab Content */}
-                  <TabsContent value="overview" className="space-y-4">
-                    {/* Time Tracking Component */}
-                    <TimeTracking employeeRole="employee" />
-
-                    {/* Summary Cards - Aligned in a consistent grid */}
-                    <div className="grid grid-cols-2 gap-4">
-                      <Card className="border-steel-blue">
-                        <CardHeader className="pb-2">
-                          <CardTitle className="text-sm font-medium text-navy">This Month</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="text-2xl font-bold text-navy">21/23</div>
-                          <p className="text-xs text-muted-foreground">Days Present</p>
-                        </CardContent>
-                      </Card>
-                      <Card className="border-steel-blue">
-                        <CardHeader className="pb-2">
-                          <CardTitle className="text-sm font-medium text-navy">Leave Balance</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          <div className="text-2xl font-bold text-navy">14</div>
-                          <p className="text-xs text-muted-foreground">Days Remaining</p>
-                        </CardContent>
-                      </Card>
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Recent Activity</CardTitle>
+                    <CardDescription>Your latest recorded actions</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-3 max-h-[340px] overflow-y-auto">
+                      {recentActivities.length === 0 ? (
+                        <p className="text-sm text-muted-foreground text-center py-6">No recent activity yet.</p>
+                      ) : (
+                        recentActivities.map((act) => (
+                          <div key={act.id} className="border-b pb-2.5 last:border-0">
+                            <div className="flex items-center justify-between">
+                              <Badge variant="outline" className="text-xs">
+                                {act.eventType}
+                              </Badge>
+                              <span className="text-[11px] text-muted-foreground">
+                                {new Date(act.createdAt).toLocaleDateString()}
+                              </span>
+                            </div>
+                            <p className="text-sm mt-1">{act.description}</p>
+                          </div>
+                        ))
+                      )}
                     </div>
-                  </TabsContent>
-
-                  {/* Attendance Tab Content */}
-                  <TabsContent value="attendance" className="space-y-4">
-                    <TimeTracking employeeRole="employee" />
-                    <AttendanceHistory />
-                  </TabsContent>
-
-                  {/* Activity Tab Content */}
-                  <TabsContent value="activity" className="space-y-4">
-                    <Card className="border-steel-blue">
-                      <CardHeader className="flex items-center justify-between">
-                        <CardTitle className="text-navy">My Recent Activity</CardTitle>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={refreshActivities}
-                          className="text-steel-blue border-steel-blue hover:bg-steel-blue/10"
-                        >
-                          Refresh
-                        </Button>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="space-y-4">
-                          {recentActivities.length > 0 ? (
-                            recentActivities.map((activity, index) => (
-                              <div key={index} className="flex items-center">
-                                <div className="p-2 mr-4 rounded-full bg-steel-blue/10">
-                                  {getActivityIcon(activity.type)}
-                                </div>
-                                <div>
-                                  <p className="text-sm font-medium text-navy">{activity.description}</p>
-                                  <p className="text-xs text-muted-foreground">
-                                    {new Date(activity.timestamp).toLocaleString()}
-                                  </p>
-                                </div>
-                              </div>
-                            ))
-                          ) : (
-                            <>
-                              <div className="flex items-center">
-                                <div className="p-2 mr-4 rounded-full bg-steel-blue/10">
-                                  <CheckCircle className="w-4 h-4 text-steel-blue" />
-                                </div>
-                                <div>
-                                  <p className="text-sm font-medium text-navy">No recent activities</p>
-                                  <p className="text-xs text-muted-foreground">Your activities will appear here</p>
-                                </div>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </TabsContent>
-                </Tabs>
+                  </CardContent>
+                </Card>
               </div>
-            )}
+            </>
+          )}
 
-            {activeTab === "profile" && <UserProfile />}
+          {activeTab === "time-tracking" && <TimeTracking employeeRole="employee" />}
+          {activeTab === "history" && <AttendanceHistory />}
+          {activeTab === "leave" && <LeaveForm />}
+          {activeTab === "analytics" && <EmployeeAnalytics />}
+          {activeTab === "security" && <CybersecurityAwareness />}
+          {activeTab === "profile" && <UserProfile />}
 
-            {activeTab === "attendance" && (
-              <div className="grid gap-4">
-                <div className="flex items-center justify-between">
-                  <h1 className="text-2xl font-bold text-navy">My Attendance</h1>
-                  <Badge variant="outline" className="border-navy text-navy">
-                    Employee
-                  </Badge>
-                </div>
-                <TimeTracking employeeRole="employee" />
-                <AttendanceHistory />
-              </div>
-            )}
-
-            {activeTab === "leave" && <LeaveForm />}
-
-            {activeTab === "issues" && (
-              <Card className="border-steel-blue">
-                <CardHeader>
-                  <CardTitle className="text-navy">Report an Issue</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <form
-                    className="space-y-4"
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      const form = e.target as HTMLFormElement
-                      const issueType = (form.elements.namedItem("issueType") as HTMLSelectElement).value
-                      const description = (form.elements.namedItem("description") as HTMLTextAreaElement).value
-
-                      if (issueType && description) {
-                        // Record the issue submission
-                        recordActivity("Issue Report", `${userName} reported an issue: ${issueType}`)
-
-                        toast({
-                          title: "Issue Reported",
-                          description: "Your issue has been submitted successfully.",
-                        })
-
-                        form.reset()
-                      } else {
-                        toast({
-                          title: "Error",
-                          description: "Please fill in all required fields.",
-                          variant: "destructive",
-                        })
-                      }
-                    }}
-                  >
+          {activeTab === "issues" && (
+            <Card className="max-w-2xl">
+              <CardHeader>
+                <CardTitle>Report an Issue</CardTitle>
+                <CardDescription>Submit attendance, technical, or workplace issues directly to administrators</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleReportIssue} className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <label htmlFor="issueType" className="text-sm font-medium">
-                        Issue Type
-                      </label>
-                      <select
-                        id="issueType"
-                        name="issueType"
-                        className="w-full p-2 border rounded-md border-steel-blue"
-                      >
-                        <option value="">Select issue type</option>
-                        <option value="check-in">Check-in Error</option>
-                        <option value="blockchain">Blockchain Verification Failed</option>
-                        <option value="location">Location Verification Error</option>
-                        <option value="missing">Missing Attendance Record</option>
-                        <option value="other">Other</option>
-                      </select>
+                      <Label>Issue Category</Label>
+                      <Select value={issueType} onValueChange={setIssueType}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Attendance Discrepancy">Attendance Discrepancy</SelectItem>
+                          <SelectItem value="System / Technical">System / Technical</SelectItem>
+                          <SelectItem value="Payroll Inquiry">Payroll Inquiry</SelectItem>
+                          <SelectItem value="Leave Request Issue">Leave Request Issue</SelectItem>
+                          <SelectItem value="Other">Other</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
                     <div className="space-y-2">
-                      <label htmlFor="description" className="text-sm font-medium">
-                        Description
-                      </label>
-                      <textarea
-                        id="description"
-                        name="description"
-                        placeholder="Please describe the issue in detail..."
-                        className="min-h-[100px] w-full rounded-md border border-steel-blue p-2"
-                      ></textarea>
+                      <Label>Priority</Label>
+                      <Select value={issuePriority} onValueChange={(v) => setIssuePriority(v as "low" | "medium" | "high")}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="low">Low</SelectItem>
+                          <SelectItem value="medium">Medium</SelectItem>
+                          <SelectItem value="high">High</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
-                    <Button type="submit" className="bg-steel-blue hover:bg-steel-blue/90">
-                      Submit Issue
-                    </Button>
-                  </form>
-                </CardContent>
-              </Card>
-            )}
-
-            {activeTab === "settings" && (
-              <Card className="border-steel-blue">
-                <CardHeader>
-                  <CardTitle className="text-navy">Settings</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-6">
-                    <div>
-                      <h3 className="mb-2 text-lg font-medium text-navy">Notification Preferences</h3>
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between">
-                          <Label htmlFor="email-notif" className="flex items-center">
-                            Email notifications
-                          </Label>
-                          <Switch
-                            id="email-notif"
-                            checked={userSettings.notifications.email}
-                            onCheckedChange={(checked) => handleSettingChange("notifications", "email", checked)}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <Label htmlFor="app-notif" className="flex items-center">
-                            In-app notifications
-                          </Label>
-                          <Switch
-                            id="app-notif"
-                            checked={userSettings.notifications.inApp}
-                            onCheckedChange={(checked) => handleSettingChange("notifications", "inApp", checked)}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div>
-                      <h3 className="mb-2 text-lg font-medium text-navy">Display Settings</h3>
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between">
-                          <Label htmlFor="dark-mode" className="flex items-center">
-                            Dark mode
-                          </Label>
-                          <Switch
-                            id="dark-mode"
-                            checked={userSettings.display.darkMode}
-                            onCheckedChange={(checked) => handleSettingChange("display", "darkMode", checked)}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <Label htmlFor="compact-view" className="flex items-center">
-                            Compact view
-                          </Label>
-                          <Switch
-                            id="compact-view"
-                            checked={userSettings.display.compactView}
-                            onCheckedChange={(checked) => handleSettingChange("display", "compactView", checked)}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex justify-end space-x-2">
-                      <Button variant="outline" onClick={() => setActiveTab("dashboard")}>
-                        Cancel
-                      </Button>
-                      <Button className="bg-steel-blue hover:bg-steel-blue/90" onClick={handleSaveSettings}>
-                        Save Changes
-                      </Button>
-                    </div>
-
-                    {settingsChanged && (
-                      <div className="p-3 mt-4 text-green-800 bg-green-100 rounded-md">
-                        Settings saved successfully!
-                      </div>
-                    )}
                   </div>
-                </CardContent>
-              </Card>
-            )}
-          </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="issueDesc">Description</Label>
+                    <Textarea
+                      id="issueDesc"
+                      rows={5}
+                      placeholder="Provide details including dates, times, or error messages..."
+                      value={issueDescription}
+                      onChange={(e) => setIssueDescription(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit" disabled={isSubmittingIssue} className="bg-steel-blue hover:bg-steel-blue/90">
+                    <Send className="mr-2 h-4 w-4" />
+                    {isSubmittingIssue ? "Submitting..." : "Submit Issue"}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+
+          {activeTab === "settings" && (
+            <Card className="max-w-2xl">
+              <CardHeader>
+                <CardTitle>Personal Preferences</CardTitle>
+                <CardDescription>Manage your notification and display settings</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label>Email Notifications</Label>
+                    <p className="text-xs text-muted-foreground">Receive updates for leave decisions and bulletins</p>
+                  </div>
+                  <Switch
+                    checked={userSettings.emailNotifications}
+                    onCheckedChange={(checked) => setUserSettings({ ...userSettings, emailNotifications: checked })}
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label>Clock-In Reminders</Label>
+                    <p className="text-xs text-muted-foreground">Show reminders at the start and end of your shift</p>
+                  </div>
+                  <Switch
+                    checked={userSettings.clockInReminders}
+                    onCheckedChange={(checked) => setUserSettings({ ...userSettings, clockInReminders: checked })}
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label>Leave Status Alerts</Label>
+                    <p className="text-xs text-muted-foreground">Notify when leave requests are approved or declined</p>
+                  </div>
+                  <Switch
+                    checked={userSettings.leaveUpdates}
+                    onCheckedChange={(checked) => setUserSettings({ ...userSettings, leaveUpdates: checked })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="prefLanguage">Language</Label>
+                  <Input id="prefLanguage" value={userSettings.language} onChange={(e) => setUserSettings({ ...userSettings, language: e.target.value })} />
+                </div>
+                <Button onClick={handleSaveSettings} disabled={isSavingSettings} className="bg-steel-blue hover:bg-steel-blue/90">
+                  <Save className="mr-2 h-4 w-4" />
+                  {isSavingSettings ? "Saving..." : "Save Preferences"}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
         </main>
       </div>
-      <Toaster />
-      <Toaster />
     </div>
   )
 }

@@ -10,9 +10,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { toast } from "@/components/ui/use-toast"
 import { Toaster } from "@/components/ui/toaster"
+import { getSettings, saveSettings, createAuditLog } from "@/lib/api-client"
+import { useAuth } from "@/components/auth-provider"
 
-// Define HR settings interface
-interface HRSettings {
+interface HRSettingsState {
+  [key: string]: unknown
   notificationPreferences: {
     email: boolean
     inApp: boolean
@@ -38,8 +40,7 @@ interface HRSettings {
   }
 }
 
-// Default HR settings
-const defaultHRSettings: HRSettings = {
+const defaultHRSettings: HRSettingsState = {
   notificationPreferences: {
     email: true,
     inApp: true,
@@ -66,20 +67,20 @@ const defaultHRSettings: HRSettings = {
 }
 
 export function HRSettings() {
-  const [settings, setSettings] = useState<HRSettings>(defaultHRSettings)
+  const { profile } = useAuth()
+  const [settings, setSettings] = useState<HRSettingsState>(defaultHRSettings)
   const [isSaving, setIsSaving] = useState(false)
   const [settingsChanged, setSettingsChanged] = useState(false)
 
-  // Load settings from localStorage on component mount
   useEffect(() => {
-    const savedSettings = localStorage.getItem("hrSettings")
-    if (savedSettings) {
-      setSettings(JSON.parse(savedSettings))
-    }
+    void getSettings("hr", defaultHRSettings).then((loaded) => setSettings(loaded))
   }, [])
 
-  // Handle toggle changes
-  const handleToggleChange = (section: keyof HRSettings, setting: string, checked: boolean) => {
+  const handleToggleChange = (
+    section: "notificationPreferences" | "leaveApprovalSettings" | "reportSettings" | "accessControl",
+    setting: string,
+    checked: boolean,
+  ) => {
     setSettings((prev) => ({
       ...prev,
       [section]: {
@@ -89,8 +90,11 @@ export function HRSettings() {
     }))
   }
 
-  // Handle input changes
-  const handleInputChange = (section: keyof HRSettings, setting: string, value: string | number) => {
+  const handleInputChange = (
+    section: "notificationPreferences" | "leaveApprovalSettings" | "reportSettings" | "accessControl",
+    setting: string,
+    value: string | number,
+  ) => {
     setSettings((prev) => ({
       ...prev,
       [section]: {
@@ -100,27 +104,33 @@ export function HRSettings() {
     }))
   }
 
-  // Save settings
-  const handleSaveSettings = () => {
+  const handleSaveSettings = async () => {
     setIsSaving(true)
+    try {
+      await saveSettings("hr", "hr", settings)
+      await createAuditLog({
+        eventType: "HR Settings Updated",
+        description: `${profile?.name || "HR"} updated HR management settings.`,
+        userRole: profile?.role,
+        userName: profile?.name,
+        userEmail: profile?.email,
+      }).catch(() => {})
 
-    // Save to localStorage
-    localStorage.setItem("hrSettings", JSON.stringify(settings))
-
-    setTimeout(() => {
-      setIsSaving(false)
       setSettingsChanged(true)
-
       toast({
         title: "Settings Saved",
-        description: "Your HR settings have been saved successfully.",
+        description: "Your HR settings have been saved to the database.",
       })
-
-      // Reset the success message after 3 seconds
-      setTimeout(() => {
-        setSettingsChanged(false)
-      }, 3000)
-    }, 1000)
+      setTimeout(() => setSettingsChanged(false), 3000)
+    } catch (error) {
+      toast({
+        title: "Save Failed",
+        description: error instanceof Error ? error.message : "Could not save HR settings.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -130,7 +140,6 @@ export function HRSettings() {
         <CardDescription>Configure your HR management preferences</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        {/* Notification Preferences */}
         <div>
           <h3 className="text-lg font-medium text-navy mb-2">Notification Preferences</h3>
           <div className="space-y-3">
@@ -179,7 +188,6 @@ export function HRSettings() {
           </div>
         </div>
 
-        {/* Leave Approval Settings */}
         <div>
           <h3 className="text-lg font-medium text-navy mb-2">Leave Approval Settings</h3>
           <div className="space-y-3">
@@ -192,7 +200,11 @@ export function HRSettings() {
                 max="10"
                 value={settings.leaveApprovalSettings.autoApproveUnder}
                 onChange={(e) =>
-                  handleInputChange("leaveApprovalSettings", "autoApproveUnder", Number.parseInt(e.target.value))
+                  handleInputChange(
+                    "leaveApprovalSettings",
+                    "autoApproveUnder",
+                    Number.parseInt(e.target.value, 10) || 0,
+                  )
                 }
               />
             </div>
@@ -225,7 +237,6 @@ export function HRSettings() {
           </div>
         </div>
 
-        {/* Report Settings */}
         <div>
           <h3 className="text-lg font-medium text-navy mb-2">Report Settings</h3>
           <div className="space-y-3">
@@ -264,7 +275,6 @@ export function HRSettings() {
           </div>
         </div>
 
-        {/* Access Control */}
         <div>
           <h3 className="text-lg font-medium text-navy mb-2">Access Control</h3>
           <div className="space-y-3">
@@ -311,18 +321,13 @@ export function HRSettings() {
       </CardContent>
       <CardFooter>
         <div className="flex justify-end w-full">
-          <Button className="bg-steel-blue hover:bg-steel-blue/90" onClick={handleSaveSettings} disabled={isSaving}>
-            {isSaving ? (
-              <>
-                <span className="animate-spin mr-2">⏳</span>
-                Saving...
-              </>
-            ) : (
-              <>
-                <Save className="mr-2 h-4 w-4" />
-                Save Settings
-              </>
-            )}
+          <Button
+            className="bg-steel-blue hover:bg-steel-blue/90"
+            onClick={() => void handleSaveSettings()}
+            disabled={isSaving}
+          >
+            <Save className="mr-2 h-4 w-4" />
+            {isSaving ? "Saving..." : "Save Settings"}
           </Button>
         </div>
       </CardFooter>

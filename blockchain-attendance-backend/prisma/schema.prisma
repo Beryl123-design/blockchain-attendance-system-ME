@@ -8,52 +8,145 @@ datasource db {
 }
 
 model User {
-  id              Int            @id @default(autoincrement())
-  email           String         @unique
-  password        String
-  role            String
-  ethereumAddress String         @unique
-  attendance      Attendance[]
-  leaveRequests   LeaveRequest[]
-  payroll         Payroll[]
+  id                    Int            @id @default(autoincrement())
+  uid                   String?        @unique
+  email                 String         @unique
+  password              String
+  name                  String
+  role                  String         @default("employee") // "employee" | "supervisor" | "hr" | "admin"
+  department            String         @default("General")
+  jobTitle              String         @default("Staff")
+  status                String         @default("Active") // "Active" | "Inactive"
+  ethereumAddress       String?        @unique
+  phoneNumber           String?
+  address               String?
+  emergencyContact      String?
+  joinDate              String?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  attendance            Attendance[]
+  leaveRequests         LeaveRequest[] @relation("UserLeaveRequests")
+  reviewedLeaveRequests LeaveRequest[] @relation("ReviewedLeaveRequests")
+  payroll               Payroll[]
+  reportedIssues        Issue[]        @relation("ReportedIssues")
+  assignedIssues        Issue[]        @relation("AssignedIssues")
+  bulletins             Bulletin[]
+  auditLogs             AuditLog[]
+
+  @@index([department])
+  @@index([role])
 }
 
 model Attendance {
-  id              Int      @id @default(autoincrement())
-  date            DateTime
-  checkIn         DateTime
-  checkOut        DateTime?
-  status          String   // "PRESENT", "ABSENT", "LATE", "LEAVE"
-  totalWorkTime   Int?     // in minutes
-  totalBreakTime  Int?     // in minutes
-  overtime        Int?     // in minutes
-  location        String?
-  blockchainHash  String?  // Store transaction hash
-  userId          Int
-  user            User     @relation(fields: [userId], references: [id])
-  verified        Boolean  @default(false)
-  
+  id                Int       @id @default(autoincrement())
+  date              String    // YYYY-MM-DD for reliable daily queries
+  checkIn           DateTime
+  checkOut          DateTime?
+  status            String    @default("in") // "in" | "break" | "overtime" | "out" | "present" | "absent" | "late" | "leave"
+  totalWorkTime     Int?      // in seconds
+  totalBreakTime    Int       @default(0) // in seconds
+  overtime          Int       @default(0) // in seconds
+  breakStartTime    DateTime?
+  overtimeStartTime DateTime?
+  location          String?
+  blockchainHash    String?
+  txHash            String?
+  verified          Boolean   @default(false)
+  userId            Int
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
   @@index([userId, date])
+  @@index([date])
 }
 
 model LeaveRequest {
-  id        Int      @id @default(autoincrement())
-  startDate DateTime
-  endDate   DateTime
-  leaveType String
-  reason    String
-  status    String   // "PENDING", "APPROVED", "REJECTED"
-  userId    Int
-  user      User     @relation(fields: [userId], references: [id])
+  id            Int       @id @default(autoincrement())
+  startDate     DateTime
+  endDate       DateTime
+  days          Int       @default(1)
+  leaveType     String
+  reason        String
+  status        String    @default("pending") // "pending" | "approved" | "rejected"
+  reviewComment String?
+  txHash        String?
+  userId        Int
+  user          User      @relation("UserLeaveRequests", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedById  Int?
+  reviewedBy    User?     @relation("ReviewedLeaveRequests", fields: [reviewedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId, status])
 }
 
 model Payroll {
+  id             Int      @id @default(autoincrement())
+  month          String
+  department     String   @default("all")
+  amount         Float
+  basicSalary    Float    @default(0)
+  overtimeAmount Float    @default(0)
+  deductions     Float    @default(0)
+  employeeCount  Int      @default(1)
+  date           DateTime @default(now())
+  status         String   @default("draft") // "draft" | "finalized" | "processed" | "failed"
+  processed      Boolean  @default(false)
+  txHash         String?
+  userId         Int?
+  user           User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([month, department])
+}
+
+model Issue {
   id          Int      @id @default(autoincrement())
-  amount      Float
-  date        DateTime
-  userId      Int
-  status      String   // "PENDING", "PROCESSED", "FAILED"
-  processed   Boolean  @default(false)
-  txHash      String?  // blockchain transaction hash
-  user        User     @relation(fields: [userId], references: [id])
+  title       String
+  issueType   String
+  description String
+  status      String   @default("pending") // "pending" | "in-progress" | "solved" | "closed"
+  priority    String   @default("medium") // "low" | "medium" | "high"
+  notes       String   @default("")
+  reporterId  Int
+  reporter    User     @relation("ReportedIssues", fields: [reporterId], references: [id], onDelete: Cascade)
+  assigneeId  Int?
+  assignee    User?    @relation("AssignedIssues", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([reporterId, status])
+}
+
+model Bulletin {
+  id        Int      @id @default(autoincrement())
+  title     String
+  content   String
+  priority  String   @default("medium") // "low" | "medium" | "high"
+  authorId  Int
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  eventType   String
+  description String
+  userId      Int?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userEmail   String?
+  userRole    String?
+  ipAddress   String?
+  userAgent   String?
+  details     Json?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([eventType])
 }

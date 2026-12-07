@@ -1,21 +1,21 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
+import { useAuth } from "@/components/auth-provider"
 
 export function SessionManager() {
   const router = useRouter()
-  const [lastActivity, setLastActivity] = useState<number>(0)
+  const { profile, signOutUser } = useAuth()
+  const lastActivityRef = useRef<number>(Date.now())
   const inactivityTimeout = 30 * 60 * 1000 // 30 minutes
 
-  // Track user activity
   useEffect(() => {
     const updateActivity = () => {
-      setLastActivity(Date.now())
+      lastActivityRef.current = Date.now()
     }
     updateActivity()
 
-    // Listen for user activity events
     window.addEventListener("mousemove", updateActivity)
     window.addEventListener("keydown", updateActivity)
     window.addEventListener("click", updateActivity)
@@ -29,32 +29,18 @@ export function SessionManager() {
     }
   }, [])
 
-  // Check for inactivity and session expiration
   useEffect(() => {
-    const interval = setInterval(async () => {
-      // Check for inactivity
-      if (Date.now() - lastActivity > inactivityTimeout) {
-        // Log out due to inactivity
-        await fetch("/api/auth/logout", { method: "POST" })
-        router.push("/")
-        return
-      }
+    if (!profile) return
 
-      // Try to refresh the session if needed
-      try {
-        const response = await fetch("/api/auth/refresh", { method: "POST" })
-        if (!response.ok) {
-          // Session couldn't be refreshed, redirect to login
-          router.push("/")
-        }
-      } catch (error) {
-        console.error("Error refreshing session:", error)
+    const interval = setInterval(async () => {
+      if (Date.now() - lastActivityRef.current > inactivityTimeout) {
+        await signOutUser()
+        router.replace("/")
       }
-    }, 60000) // Check every minute
+    }, 60000)
 
     return () => clearInterval(interval)
-  }, [lastActivity, router])
+  }, [profile, signOutUser, router])
 
-  // This component doesn't render anything
   return null
 }

@@ -1,541 +1,1321 @@
-/**
- * API client for connecting to the backend
- */
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  query,
+  where,
+  orderBy,
+  limit,
+  serverTimestamp,
+  type Timestamp,
+} from "firebase/firestore"
+import type { User as FirebaseUser } from "firebase/auth"
+import { db, auth, OperationType, handleFirestoreError } from "@/lib/firebase"
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api"
+// Transport mode: "express" routes to /api/express/* -> Express + Prisma; default is live Firestore
+const API_MODE = process.env.NEXT_PUBLIC_API_MODE === "express" ? "express" : "firestore"
+const BOOTSTRAPPED_ADMIN_EMAIL = "beryldanso@gmail.com"
 
-// Always use mock implementation in v0.dev
-// This ensures we don't try to make real API calls that will fail
-const USE_MOCK = true
+// In-memory Express bearer token (never stored in localStorage)
+let expressAccessToken: string | null = null
 
-// Mock data for preview mode - MAKE SURE THESE MATCH THE DISPLAYED DEMO CREDENTIALS
-const MOCK_USERS = [
-  {
-    id: "1",
-    email: "admin@example.com",
-    password: "admin123",
-    role: "admin",
-    name: "Admin User",
-    department: "Administration",
-    jobTitle: "System Administrator",
-  },
-  {
-    id: "2",
-    email: "employee@example.com",
-    password: "employee123",
-    role: "employee",
-    name: "Employee User",
-    department: "Engineering",
-    jobTitle: "Software Engineer",
-  },
-  {
-    id: "3",
-    email: "hr@example.com",
-    password: "hr123",
-    role: "hr",
-    name: "HR User",
-    department: "Human Resources",
-    jobTitle: "HR Manager",
-  },
-]
+export function isExpressMode(): boolean {
+  return API_MODE === "express"
+}
 
-// Authentication endpoints
-export async function login(email: string, password: string) {
-  try {
-    // First, get a CSRF token
-    const csrfResponse = await fetch("/api/csrf", { credentials: "include" })
-    if (!csrfResponse.ok) {
-      throw new Error("Failed to initialize authentication session")
-    }
-    const { csrfToken } = await csrfResponse.json()
+export function setExpressToken(token: string | null): void {
+  expressAccessToken = token
+}
 
-    const response = await fetch("/api/auth", {
+export function getExpressToken(): string | null {
+  return expressAccessToken
+}
+
+// --- Unified Data Models (aligned with schema.prisma & firebase-blueprint.json) ---
+
+export interface AppUser {
+  id: string
+  uid: string
+  name: string
+  email: string
+  role: "employee" | "supervisor" | "hr" | "admin"
+  department: string
+  jobTitle: string
+  status: "Active" | "Inactive"
+  ethereumAddress?: string
+  phoneNumber?: string
+  address?: string
+  emergencyContact?: string
+  joinDate?: string
+  dateAdded?: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface AttendanceRecord {
+  id: string
+  userId: string
+  userName: string
+  userEmail: string
+  department: string
+  date: string
+  checkIn: string
+  checkOut: string | null
+  status: "in" | "break" | "overtime" | "out" | "present" | "absent" | "late" | "leave"
+  totalBreakTime: number
+  overtime: number
+  breakStartTime?: string | null
+  overtimeStartTime?: string | null
+  location?: string | null
+  blockchainHash?: string | null
+  txHash?: string | null
+  verified: boolean
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface LeaveApplication {
+  id: string
+  userId: string
+  userName: string
+  department: string
+  leaveType: string
+  startDate: string
+  endDate: string
+  days: number
+  reason: string
+  status: "pending" | "approved" | "rejected"
+  reviewComment?: string | null
+  reviewedBy?: string | null
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface IssueRecord {
+  id: string
+  reporterId: string
+  reporterName: string
+  department: string
+  issueType: string
+  title: string
+  description: string
+  status: "pending" | "in-progress" | "solved" | "closed"
+  priority: "low" | "medium" | "high"
+  notes: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface BulletinRecord {
+  id: string
+  title: string
+  content: string
+  priority: "low" | "medium" | "high"
+  authorId: string
+  authorName: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface PayrollRecord {
+  id: string
+  month: string
+  department: string
+  status: "draft" | "finalized" | "processed"
+  totalAmount: number
+  employeeCount: number
+  createdBy: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface AuditLogRecord {
+  id: string
+  eventType: string
+  description: string
+  userId: string
+  userEmail: string
+  userName: string
+  userRole: string
+  createdAt: string
+}
+
+// --- Helpers ---
+
+function toIsoString(value: unknown): string {
+  if (!value) return new Date().toISOString()
+  if (typeof value === "string") return value
+  if (typeof value === "object" && value !== null && "toDate" in value && typeof (value as Timestamp).toDate === "function") {
+    return (value as Timestamp).toDate().toISOString()
+  }
+  return new Date().toISOString()
+}
+
+function makeSafeId(prefix: string): string {
+  const rand =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().replace(/-/g, "").slice(0, 16)
+      : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
+  return `${prefix}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, "")
+}
+
+async function computeRecordHash(payload: Record<string, unknown>): Promise<string> {
+  const text = JSON.stringify(payload)
+  if (typeof crypto !== "undefined" && crypto.subtle) {
+    const encoded = new TextEncoder().encode(text)
+    const digest = await crypto.subtle.digest("SHA-256", encoded)
+    const hex = Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("")
+    return `0x${hex}`
+  }
+  return `0x${Array.from(text).reduce((acc, ch) => ((acc << 5) - acc + ch.charCodeAt(0)) >>> 0, 0).toString(16).padStart(64, "0")}`
+}
+
+async function expressFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(init?.headers as Record<string, string> | undefined),
+  }
+  if (expressAccessToken) {
+    headers.Authorization = `Bearer ${expressAccessToken}`
+  }
+
+  const response = await fetch(`/api/express/${path.replace(/^\/+/, "")}`, {
+    ...init,
+    headers,
+    credentials: "include",
+  })
+
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(data.error || `Request failed (${response.status})`)
+  }
+  return data as T
+}
+
+function normalizeUserDoc(id: string, data: Record<string, any>): AppUser {
+  const created = toIsoString(data.createdAt)
+  return {
+    id,
+    uid: String(data.uid || id),
+    name: String(data.name || "Unknown User"),
+    email: String(data.email || ""),
+    role: (["employee", "supervisor", "hr", "admin"].includes(data.role) ? data.role : "employee") as AppUser["role"],
+    department: String(data.department || "General"),
+    jobTitle: String(data.jobTitle || "Staff"),
+    status: data.status === "Inactive" ? "Inactive" : "Active",
+    ethereumAddress: data.ethereumAddress || "",
+    phoneNumber: data.phoneNumber || "",
+    address: data.address || "",
+    emergencyContact: data.emergencyContact || "",
+    joinDate: data.joinDate || created.split("T")[0],
+    dateAdded: created.split("T")[0],
+    createdAt: created,
+    updatedAt: toIsoString(data.updatedAt),
+  }
+}
+
+// --- Authentication (Express mode) ---
+
+export async function login(email: string, password: string): Promise<{ user: AppUser; token?: string }> {
+  if (isExpressMode()) {
+    const result = await expressFetch<{ user: AppUser; token: string }>("auth/login", {
       method: "POST",
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRF-Token": csrfToken,
-      },
       body: JSON.stringify({ email, password }),
     })
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}))
-      throw new Error(error.error || "Invalid email or password")
+    setExpressToken(result.token)
+    return {
+      user: normalizeUserDoc(String(result.user.id), result.user),
+      token: result.token,
     }
-
-    return await response.json()
-  } catch (error) {
-    console.error("Login error:", error)
-    throw error
   }
+  throw new Error("Please sign in with Google to access the cloud database.")
 }
 
-export async function logout() {
-  try {
-    const response = await fetch("/api/auth/logout", {
-      method: "POST",
-      credentials: "include",
-    })
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}))
-      throw new Error(error.message || "Logout failed")
-    }
-
-    return await response.json()
-  } catch (error) {
-    console.error("Logout error:", error)
-    throw error
-  }
-}
-
-// Registration endpoint
 export async function registerUser(userData: {
   email: string
   password: string
   name: string
-  role: string
+  role?: string
   department?: string
   jobTitle?: string
-}) {
-  try {
-    // Always use mock implementation in v0.dev
-    if (USE_MOCK) {
-      // Simulate network delay
-      await new Promise((resolve) => setTimeout(resolve, 1000))
-
-      // Check if email already exists
-      if (MOCK_USERS.some((u) => u.email === userData.email)) {
-        throw new Error("Email already registered")
-      }
-
-      // In a real app, we would add the user to the database
-      // For preview, we'll just return success
-      return {
-        success: true,
-        user: {
-          id: Date.now().toString(),
-          email: userData.email,
-          name: userData.name,
-          role: userData.role,
-          department: userData.department,
-          jobTitle: userData.jobTitle,
-        },
-      }
-    }
-
-    const response = await fetch(`${API_BASE_URL}/auth/register`, {
+}): Promise<{ user: AppUser; token?: string }> {
+  if (isExpressMode()) {
+    const result = await expressFetch<{ user: AppUser; token: string }>("auth/register", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
       body: JSON.stringify(userData),
-      credentials: "include",
     })
+    setExpressToken(result.token)
+    return {
+      user: normalizeUserDoc(String(result.user.id), result.user),
+      token: result.token,
+    }
+  }
+  throw new Error("Account registration uses Google Sign-In in cloud database mode.")
+}
 
-    if (!response.ok) {
-      const error = await response.json()
-      throw new Error(error.message || "Registration failed")
+export async function logout(): Promise<void> {
+  setExpressToken(null)
+  await fetch("/api/auth/logout", { method: "POST", credentials: "include" }).catch(() => {})
+}
+
+// --- Users (Single Source of Truth) ---
+
+export async function syncCurrentUserProfile(firebaseUser: FirebaseUser): Promise<AppUser> {
+  const uid = firebaseUser.uid
+  const userPath = `users/${uid}`
+  const ref = doc(db, "users", uid)
+
+  try {
+    const existingSnap = await getDoc(ref)
+    if (existingSnap.exists()) {
+      return normalizeUserDoc(existingSnap.id, existingSnap.data())
     }
 
-    return await response.json()
+    const email = (firebaseUser.email || "").toLowerCase()
+    const isBootstrappedAdmin = email === BOOTSTRAPPED_ADMIN_EMAIL && firebaseUser.emailVerified === true
+    const defaultRole: AppUser["role"] = isBootstrappedAdmin ? "admin" : "employee"
+    const displayName = (firebaseUser.displayName || email.split("@")[0] || "Staff Member").slice(0, 120)
+
+    const payload = {
+      uid,
+      email: email.slice(0, 200),
+      name: displayName,
+      role: defaultRole,
+      department: isBootstrappedAdmin ? "Administration" : "General",
+      jobTitle: isBootstrappedAdmin ? "System Administrator" : "Staff",
+      status: "Active",
+      ethereumAddress: "",
+      phoneNumber: "",
+      address: "",
+      emergencyContact: "",
+      joinDate: new Date().toISOString().split("T")[0],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }
+
+    await setDoc(ref, payload)
+    const createdSnap = await getDoc(ref)
+    return normalizeUserDoc(uid, createdSnap.data() || payload)
   } catch (error) {
-    console.error("Registration error:", error)
-    throw error
+    handleFirestoreError(error, OperationType.WRITE, userPath)
   }
 }
 
-// User endpoints
-export async function getUsers() {
+export async function getUsers(currentUser?: AppUser | null): Promise<AppUser[]> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ users: any[] }>("users")
+    return (res.users || []).map((u) => normalizeUserDoc(String(u.id), u))
+  }
+
+  const uid = auth.currentUser?.uid
+  if (!uid) return []
+
+  const path = "users"
   try {
-    // Always use mock implementation in v0.dev
-    if (USE_MOCK) {
-      await new Promise((resolve) => setTimeout(resolve, 800))
-      return { users: MOCK_USERS.map((u) => ({ ...u, password: undefined })) }
-    }
-
-    const response = await fetch(`${API_BASE_URL}/users`, {
-      credentials: "include",
-    })
-
-    if (!response.ok) {
-      const error = await response.json()
-      throw new Error(error.message || "Failed to fetch users")
-    }
-
-    return await response.json()
+    const isPrivileged = currentUser ? ["admin", "hr", "supervisor"].includes(currentUser.role) : false
+    const q = isPrivileged
+      ? query(collection(db, path), orderBy("createdAt", "desc"), limit(100))
+      : query(collection(db, path), where("uid", "==", uid), limit(1))
+    const snap = await getDocs(q)
+    return snap.docs.map((d) => normalizeUserDoc(d.id, d.data()))
   } catch (error) {
-    console.error("Get users error:", error)
-    throw error
+    handleFirestoreError(error, OperationType.LIST, path)
   }
 }
 
-export async function createUser(userData: any) {
+export async function getUserById(userId: string): Promise<AppUser | null> {
+  if (isExpressMode()) {
+    const users = await getUsers()
+    return users.find((u) => u.id === userId || u.uid === userId) || null
+  }
+  const path = `users/${userId}`
   try {
-    // Always use mock implementation in v0.dev
-    if (USE_MOCK) {
-      await new Promise((resolve) => setTimeout(resolve, 800))
-      return {
-        success: true,
-        user: {
-          id: Date.now().toString(),
-          ...userData,
-        },
-      }
-    }
+    const snap = await getDoc(doc(db, "users", userId))
+    if (!snap.exists()) return null
+    return normalizeUserDoc(snap.id, snap.data())
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path)
+  }
+}
 
-    const response = await fetch(`${API_BASE_URL}/users`, {
+export async function createUser(userData: {
+  name: string
+  email: string
+  department: string
+  jobTitle: string
+  role: string
+  password?: string
+  status?: "Active" | "Inactive"
+}): Promise<AppUser> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ user: any }>("users", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
       body: JSON.stringify(userData),
-      credentials: "include",
     })
+    return normalizeUserDoc(String(res.user.id), res.user)
+  }
 
-    if (!response.ok) {
-      const error = await response.json()
-      throw new Error(error.message || "Failed to create user")
-    }
+  const newUid = makeSafeId("usr")
+  const path = `users/${newUid}`
+  const allowedRole = (["employee", "supervisor", "hr", "admin"].includes(userData.role)
+    ? userData.role
+    : "employee") as AppUser["role"]
 
-    return await response.json()
+  const payload = {
+    uid: newUid,
+    email: userData.email.trim().toLowerCase().slice(0, 200),
+    name: userData.name.trim().slice(0, 120),
+    role: allowedRole,
+    department: (userData.department || "General").trim().slice(0, 80),
+    jobTitle: (userData.jobTitle || "Staff").trim().slice(0, 80),
+    status: userData.status === "Inactive" ? "Inactive" : "Active",
+    ethereumAddress: "",
+    phoneNumber: "",
+    address: "",
+    emergencyContact: "",
+    joinDate: new Date().toISOString().split("T")[0],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    await setDoc(doc(db, "users", newUid), payload)
+    return normalizeUserDoc(newUid, { ...payload, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
   } catch (error) {
-    console.error("Create user error:", error)
-    throw error
+    handleFirestoreError(error, OperationType.CREATE, path)
   }
 }
 
-// Attendance endpoints
-export async function getAttendanceRecords(userId?: string, date?: string) {
+export async function updateUser(
+  userId: string,
+  updates: Partial<Pick<AppUser, "name" | "email" | "department" | "jobTitle" | "role" | "status" | "phoneNumber" | "address" | "emergencyContact" | "joinDate" | "ethereumAddress">>,
+): Promise<AppUser> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ user: any }>(`users/${encodeURIComponent(userId)}`, {
+      method: "PUT",
+      body: JSON.stringify(updates),
+    })
+    return normalizeUserDoc(String(res.user.id), res.user)
+  }
+
+  const path = `users/${userId}`
+  const cleanUpdates: Record<string, unknown> = { updatedAt: serverTimestamp() }
+  if (updates.name !== undefined) cleanUpdates.name = updates.name.trim().slice(0, 120)
+  if (updates.email !== undefined) cleanUpdates.email = updates.email.trim().toLowerCase().slice(0, 200)
+  if (updates.department !== undefined) cleanUpdates.department = updates.department.trim().slice(0, 80)
+  if (updates.jobTitle !== undefined) cleanUpdates.jobTitle = updates.jobTitle.trim().slice(0, 80)
+  if (updates.role !== undefined && ["employee", "supervisor", "hr", "admin"].includes(updates.role)) {
+    cleanUpdates.role = updates.role
+  }
+  if (updates.status !== undefined && ["Active", "Inactive"].includes(updates.status)) {
+    cleanUpdates.status = updates.status
+  }
+  if (updates.phoneNumber !== undefined) cleanUpdates.phoneNumber = updates.phoneNumber.trim().slice(0, 40)
+  if (updates.address !== undefined) cleanUpdates.address = updates.address.trim().slice(0, 200)
+  if (updates.emergencyContact !== undefined) cleanUpdates.emergencyContact = updates.emergencyContact.trim().slice(0, 120)
+  if (updates.joinDate !== undefined) cleanUpdates.joinDate = updates.joinDate.trim().slice(0, 40)
+  if (updates.ethereumAddress !== undefined) cleanUpdates.ethereumAddress = updates.ethereumAddress.trim().slice(0, 100)
+
   try {
-    // Always use mock implementation in v0.dev
-    if (USE_MOCK) {
-      await new Promise((resolve) => setTimeout(resolve, 800))
+    const ref = doc(db, "users", userId)
+    await updateDoc(ref, cleanUpdates)
+    const snap = await getDoc(ref)
+    return normalizeUserDoc(userId, snap.data() || cleanUpdates)
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path)
+  }
+}
 
-      // Generate some mock attendance records
-      const mockRecords = [
-        {
-          id: "1",
-          userId: "1",
-          date: new Date().toISOString().split("T")[0],
-          checkIn: new Date(new Date().setHours(9, 0, 0)).toISOString(),
-          checkOut: new Date(new Date().setHours(17, 30, 0)).toISOString(),
-          status: "present",
-        },
-        {
-          id: "2",
-          userId: "2",
-          date: new Date().toISOString().split("T")[0],
-          checkIn: new Date(new Date().setHours(8, 45, 0)).toISOString(),
-          checkOut: new Date(new Date().setHours(17, 15, 0)).toISOString(),
-          status: "present",
-        },
-      ]
+export async function deleteUser(userId: string): Promise<void> {
+  if (isExpressMode()) {
+    await expressFetch(`users/${encodeURIComponent(userId)}`, { method: "DELETE" })
+    return
+  }
 
-      // Filter by userId if provided
-      let filteredRecords = mockRecords
-      if (userId) {
-        filteredRecords = mockRecords.filter((r) => r.userId === userId)
-      }
+  const path = `users/${userId}`
+  try {
+    await deleteDoc(doc(db, "users", userId))
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path)
+  }
+}
 
-      // Filter by date if provided
-      if (date) {
-        filteredRecords = filteredRecords.filter((r) => r.date === date)
-      }
+// --- Attendance ---
 
-      return { records: filteredRecords }
-    }
+function normalizeAttendanceDoc(id: string, data: Record<string, any>): AttendanceRecord {
+  return {
+    id,
+    userId: String(data.userId || ""),
+    userName: String(data.userName || data.user?.name || "Employee"),
+    userEmail: String(data.userEmail || data.user?.email || ""),
+    department: String(data.department || data.user?.department || "General"),
+    date: String(data.date || new Date().toISOString().split("T")[0]),
+    checkIn: toIsoString(data.checkIn),
+    checkOut: data.checkOut ? toIsoString(data.checkOut) : null,
+    status: data.status || "in",
+    totalBreakTime: Number(data.totalBreakTime) || 0,
+    overtime: Number(data.overtime) || 0,
+    breakStartTime: data.breakStartTime ? toIsoString(data.breakStartTime) : null,
+    overtimeStartTime: data.overtimeStartTime ? toIsoString(data.overtimeStartTime) : null,
+    location: data.location || null,
+    blockchainHash: data.blockchainHash || null,
+    txHash: data.txHash || null,
+    verified: Boolean(data.verified),
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  }
+}
 
-    let url = `${API_BASE_URL}/attendance`
+export async function getAttendanceRecords(options?: {
+  userId?: string
+  date?: string
+  allUsers?: boolean
+}): Promise<{ records: AttendanceRecord[] }> {
+  if (isExpressMode()) {
     const params = new URLSearchParams()
+    if (options?.userId) params.set("userId", options.userId)
+    if (options?.date) params.set("date", options.date)
+    const qs = params.toString() ? `?${params.toString()}` : ""
+    const res = await expressFetch<{ records: any[] }>(`attendance${qs}`)
+    return { records: (res.records || []).map((r) => normalizeAttendanceDoc(String(r.id), r)) }
+  }
 
-    if (userId) params.append("userId", userId)
-    if (date) params.append("date", date)
+  const uid = auth.currentUser?.uid
+  if (!uid) return { records: [] }
 
-    if (params.toString()) {
-      url += `?${params.toString()}`
+  const path = "attendance"
+  try {
+    const constraints = []
+    if (!options?.allUsers) {
+      constraints.push(where("userId", "==", options?.userId || uid))
+    } else if (options?.userId) {
+      constraints.push(where("userId", "==", options.userId))
     }
-
-    const response = await fetch(url, {
-      credentials: "include",
-    })
-
-    if (!response.ok) {
-      const error = await response.json()
-      throw new Error(error.message || "Failed to fetch attendance records")
+    if (options?.date) {
+      constraints.push(where("date", "==", options.date))
     }
+    constraints.push(limit(100))
 
-    return await response.json()
+    const snap = await getDocs(query(collection(db, path), ...constraints))
+    const records = snap.docs
+      .map((d) => normalizeAttendanceDoc(d.id, d.data()))
+      .sort((a, b) => new Date(b.checkIn).getTime() - new Date(a.checkIn).getTime())
+    return { records }
   } catch (error) {
-    console.error("Get attendance records error:", error)
-    throw error
+    handleFirestoreError(error, OperationType.LIST, path)
   }
 }
 
-export async function recordAttendance(attendanceData: any) {
-  try {
-    // Always use mock implementation in v0.dev
-    if (USE_MOCK) {
-      await new Promise((resolve) => setTimeout(resolve, 800))
-      return {
-        success: true,
-        record: {
-          id: Date.now().toString(),
-          ...attendanceData,
-          timestamp: new Date().toISOString(),
-        },
-      }
+export async function recordAttendance(attendanceData: {
+  id?: string
+  userId?: string
+  userName?: string
+  userEmail?: string
+  department?: string
+  date?: string
+  checkIn?: string
+  checkOut?: string | null
+  status?: AttendanceRecord["status"]
+  totalBreakTime?: number
+  overtime?: number
+  breakStartTime?: string | null
+  overtimeStartTime?: string | null
+  location?: string | null
+}): Promise<{ record: AttendanceRecord }> {
+  if (isExpressMode()) {
+    if (attendanceData.id) {
+      const res = await expressFetch<{ record: any }>(`attendance/${encodeURIComponent(attendanceData.id)}`, {
+        method: "PUT",
+        body: JSON.stringify(attendanceData),
+      })
+      return { record: normalizeAttendanceDoc(String(res.record.id), res.record) }
     }
-
-    const response = await fetch(`${API_BASE_URL}/attendance`, {
+    const res = await expressFetch<{ record: any }>("attendance", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
       body: JSON.stringify(attendanceData),
-      credentials: "include",
     })
-
-    if (!response.ok) {
-      const error = await response.json()
-      throw new Error(error.message || "Failed to record attendance")
-    }
-
-    return await response.json()
-  } catch (error) {
-    console.error("Record attendance error:", error)
-    throw error
+    return { record: normalizeAttendanceDoc(String(res.record.id), res.record) }
   }
-}
 
-// The rest of the API client functions would follow the same pattern
-// with mock implementations
+  const uid = auth.currentUser?.uid
+  if (!uid) throw new Error("You must be signed in to record attendance.")
 
-// Leave application endpoints
-export async function getLeaveApplications(userId?: string, status?: string) {
-  try {
-    // Always use mock implementation in v0.dev
-    if (USE_MOCK) {
-      await new Promise((resolve) => setTimeout(resolve, 800))
-      return { applications: [] }
+  if (attendanceData.id) {
+    const path = `attendance/${attendanceData.id}`
+    const updates: Record<string, unknown> = { updatedAt: serverTimestamp() }
+    if (attendanceData.checkOut !== undefined) updates.checkOut = attendanceData.checkOut
+    if (attendanceData.status !== undefined) updates.status = attendanceData.status
+    if (attendanceData.totalBreakTime !== undefined) updates.totalBreakTime = Math.max(0, Math.min(86400, Number(attendanceData.totalBreakTime) || 0))
+    if (attendanceData.overtime !== undefined) updates.overtime = Math.max(0, Math.min(86400, Number(attendanceData.overtime) || 0))
+    if (attendanceData.breakStartTime !== undefined) updates.breakStartTime = attendanceData.breakStartTime
+    if (attendanceData.overtimeStartTime !== undefined) updates.overtimeStartTime = attendanceData.overtimeStartTime
+
+    try {
+      const ref = doc(db, "attendance", attendanceData.id)
+      await updateDoc(ref, updates)
+      const snap = await getDoc(ref)
+      return { record: normalizeAttendanceDoc(attendanceData.id, snap.data() || updates) }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path)
     }
-
-    let url = `${API_BASE_URL}/leave`
-    const params = new URLSearchParams()
-
-    if (userId) params.append("userId", userId)
-    if (status) params.append("status", status)
-
-    if (params.toString()) {
-      url += `?${params.toString()}`
-    }
-
-    const response = await fetch(url, {
-      credentials: "include",
-    })
-
-    if (!response.ok) {
-      const error = await response.json()
-      throw new Error(error.message || "Failed to fetch leave applications")
-    }
-
-    return await response.json()
-  } catch (error) {
-    console.error("Get leave applications error:", error)
-    throw error
   }
-}
 
-export async function createLeaveApplication(leaveData: any) {
+  const recordId = makeSafeId("att")
+  const path = `attendance/${recordId}`
+  const checkInIso = attendanceData.checkIn || new Date().toISOString()
+  const dateStr = attendanceData.date || checkInIso.split("T")[0]
+  const targetUserId = attendanceData.userId || uid
+  const integrityHash = await computeRecordHash({
+    userId: targetUserId,
+    date: dateStr,
+    checkIn: checkInIso,
+    status: attendanceData.status || "in",
+    location: attendanceData.location || null,
+  })
+
+  // Anchor the SHA-256 hash on Ethereum Sepolia via server route if configured
+  let txHash: string | null = null
   try {
-    // Always use mock implementation in v0.dev
-    if (USE_MOCK) {
-      await new Promise((resolve) => setTimeout(resolve, 800))
-      return {
-        success: true,
-        application: {
-          id: Date.now().toString(),
-          ...leaveData,
-          status: "pending",
-          createdAt: new Date().toISOString(),
+    const idToken = await auth.currentUser?.getIdToken()
+    if (idToken) {
+      const anchorRes = await fetch("/api/blockchain/anchor", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
         },
+        body: JSON.stringify({ recordHash: integrityHash }),
+      })
+      if (anchorRes.ok) {
+        const anchorData = await anchorRes.json()
+        if (typeof anchorData?.txHash === "string" && anchorData.txHash.startsWith("0x")) {
+          txHash = anchorData.txHash.slice(0, 66)
+        }
       }
     }
+  } catch {
+    // Gracefully stay in off-chain SHA-256 mode if blockchain anchoring is unavailable
+  }
 
-    const response = await fetch(`${API_BASE_URL}/leave`, {
+  const payload = {
+    userId: targetUserId,
+    userName: (attendanceData.userName || auth.currentUser?.displayName || "Employee").slice(0, 120),
+    userEmail: (attendanceData.userEmail || auth.currentUser?.email || "").slice(0, 200),
+    department: (attendanceData.department || "General").slice(0, 80),
+    date: dateStr,
+    checkIn: checkInIso,
+    checkOut: attendanceData.checkOut ?? null,
+    status: attendanceData.status || "in",
+    totalBreakTime: Math.max(0, Math.min(86400, Number(attendanceData.totalBreakTime) || 0)),
+    overtime: Math.max(0, Math.min(86400, Number(attendanceData.overtime) || 0)),
+    breakStartTime: attendanceData.breakStartTime ?? null,
+    overtimeStartTime: attendanceData.overtimeStartTime ?? null,
+    location: attendanceData.location ? attendanceData.location.slice(0, 120) : null,
+    blockchainHash: integrityHash,
+    txHash,
+    verified: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    await setDoc(doc(db, "attendance", recordId), payload)
+    return { record: normalizeAttendanceDoc(recordId, { ...payload, createdAt: checkInIso, updatedAt: checkInIso }) }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+// --- Leave Applications ---
+
+function normalizeLeaveDoc(id: string, data: Record<string, any>): LeaveApplication {
+  return {
+    id,
+    userId: String(data.userId || ""),
+    userName: String(data.userName || data.user?.name || "Employee"),
+    department: String(data.department || data.user?.department || "General"),
+    leaveType: String(data.leaveType || data.type || "Annual Leave"),
+    startDate: String(data.startDate || "").split("T")[0],
+    endDate: String(data.endDate || "").split("T")[0],
+    days: Number(data.days) || 1,
+    reason: String(data.reason || ""),
+    status: (["pending", "approved", "rejected"].includes(String(data.status).toLowerCase())
+      ? String(data.status).toLowerCase()
+      : "pending") as LeaveApplication["status"],
+    reviewComment: data.reviewComment || null,
+    reviewedBy: data.reviewedBy || null,
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  }
+}
+
+export async function getLeaveApplications(options?: {
+  userId?: string
+  status?: string
+  allUsers?: boolean
+}): Promise<{ applications: LeaveApplication[] }> {
+  if (isExpressMode()) {
+    const params = new URLSearchParams()
+    if (options?.status) params.set("status", options.status)
+    const qs = params.toString() ? `?${params.toString()}` : ""
+    const res = await expressFetch<{ applications: any[] }>(`leave${qs}`)
+    return { applications: (res.applications || []).map((a) => normalizeLeaveDoc(String(a.id), a)) }
+  }
+
+  const uid = auth.currentUser?.uid
+  if (!uid) return { applications: [] }
+
+  const path = "leaveRequests"
+  try {
+    const constraints = []
+    if (!options?.allUsers) {
+      constraints.push(where("userId", "==", options?.userId || uid))
+    }
+    if (options?.status && options.status !== "all") {
+      constraints.push(where("status", "==", options.status.toLowerCase()))
+    }
+    constraints.push(limit(100))
+
+    const snap = await getDocs(query(collection(db, path), ...constraints))
+    const applications = snap.docs
+      .map((d) => normalizeLeaveDoc(d.id, d.data()))
+      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+    return { applications }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path)
+  }
+}
+
+export async function createLeaveApplication(leaveData: {
+  userId?: string
+  userName?: string
+  department?: string
+  leaveType: string
+  startDate: string
+  endDate: string
+  days: number
+  reason: string
+}): Promise<{ application: LeaveApplication }> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ application: any }>("leave", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
       body: JSON.stringify(leaveData),
-      credentials: "include",
     })
+    return { application: normalizeLeaveDoc(String(res.application.id), res.application) }
+  }
 
-    if (!response.ok) {
-      const error = await response.json()
-      throw new Error(error.message || "Failed to create leave application")
-    }
+  const uid = auth.currentUser?.uid
+  if (!uid) throw new Error("You must be signed in to submit a leave request.")
 
-    return await response.json()
+  const leaveId = makeSafeId("lv")
+  const path = `leaveRequests/${leaveId}`
+  const payload = {
+    userId: uid,
+    userName: (leaveData.userName || auth.currentUser?.displayName || "Employee").slice(0, 120),
+    department: (leaveData.department || "General").slice(0, 80),
+    leaveType: leaveData.leaveType.trim().slice(0, 60),
+    startDate: leaveData.startDate.slice(0, 10),
+    endDate: leaveData.endDate.slice(0, 10),
+    days: Math.max(1, Math.min(365, Number(leaveData.days) || 1)),
+    reason: leaveData.reason.trim().slice(0, 500),
+    status: "pending",
+    reviewComment: null,
+    reviewedBy: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    await setDoc(doc(db, "leaveRequests", leaveId), payload)
+    const nowIso = new Date().toISOString()
+    return { application: normalizeLeaveDoc(leaveId, { ...payload, createdAt: nowIso, updatedAt: nowIso }) }
   } catch (error) {
-    console.error("Create leave application error:", error)
-    throw error
+    handleFirestoreError(error, OperationType.CREATE, path)
   }
 }
 
-// Bulletins endpoints
-export async function getBulletins() {
-  try {
-    // Always use mock implementation in v0.dev
-    if (USE_MOCK) {
-      await new Promise((resolve) => setTimeout(resolve, 800))
-
-      const mockBulletins = [
-        {
-          id: "1",
-          title: "Company Holiday",
-          content: "The office will be closed on Monday for the national holiday.",
-          authorId: "1",
-          authorName: "Admin User",
-          priority: "high",
-          createdAt: new Date(new Date().setDate(new Date().getDate() - 2)).toISOString(),
-        },
-        {
-          id: "2",
-          title: "New Attendance System",
-          content: "We've launched our new blockchain-based attendance system. Please report any issues to IT.",
-          authorId: "1",
-          authorName: "Admin User",
-          priority: "medium",
-          createdAt: new Date(new Date().setDate(new Date().getDate() - 5)).toISOString(),
-        },
-      ]
-
-      return { bulletins: mockBulletins }
-    }
-
-    const response = await fetch(`${API_BASE_URL}/bulletins`, {
-      credentials: "include",
+export async function updateLeaveApplication(
+  id: string,
+  status: "approved" | "rejected",
+  reviewComment?: string,
+  reviewedBy?: string,
+): Promise<{ application: LeaveApplication }> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ application: any }>(`leave/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify({ status, reviewComment }),
     })
+    return { application: normalizeLeaveDoc(String(res.application.id), res.application) }
+  }
 
-    if (!response.ok) {
-      const error = await response.json()
-      throw new Error(error.message || "Failed to fetch bulletins")
-    }
-
-    return await response.json()
+  const path = `leaveRequests/${id}`
+  try {
+    const ref = doc(db, "leaveRequests", id)
+    await updateDoc(ref, {
+      status,
+      reviewComment: (reviewComment || "").slice(0, 500),
+      reviewedBy: (reviewedBy || auth.currentUser?.displayName || "Reviewer").slice(0, 120),
+      updatedAt: serverTimestamp(),
+    })
+    const snap = await getDoc(ref)
+    return { application: normalizeLeaveDoc(id, snap.data() || { status }) }
   } catch (error) {
-    console.error("Get bulletins error:", error)
-    throw error
+    handleFirestoreError(error, OperationType.UPDATE, path)
   }
 }
 
-// Issues endpoints
-export async function getIssues(reporterId?: string, status?: string) {
-  try {
-    // Always use mock implementation in v0.dev
-    if (USE_MOCK) {
-      await new Promise((resolve) => setTimeout(resolve, 800))
-      return { issues: [] }
-    }
+// --- Issues ---
 
-    let url = `${API_BASE_URL}/issues`
-    const params = new URLSearchParams()
-
-    if (reporterId) params.append("reporterId", reporterId)
-    if (status) params.append("status", status)
-
-    if (params.toString()) {
-      url += `?${params.toString()}`
-    }
-
-    const response = await fetch(url, {
-      credentials: "include",
-    })
-
-    if (!response.ok) {
-      const error = await response.json()
-      throw new Error(error.message || "Failed to fetch issues")
-    }
-
-    return await response.json()
-  } catch (error) {
-    console.error("Get issues error:", error)
-    throw error
+function normalizeIssueDoc(id: string, data: Record<string, any>): IssueRecord {
+  return {
+    id,
+    reporterId: String(data.reporterId || ""),
+    reporterName: String(data.reporterName || data.reporter?.name || "Employee"),
+    department: String(data.department || data.reporter?.department || "General"),
+    issueType: String(data.issueType || data.title || "General"),
+    title: String(data.title || data.issueType || "Issue"),
+    description: String(data.description || ""),
+    status: (["pending", "in-progress", "solved", "closed"].includes(String(data.status).toLowerCase())
+      ? String(data.status).toLowerCase()
+      : "pending") as IssueRecord["status"],
+    priority: (["low", "medium", "high"].includes(String(data.priority).toLowerCase())
+      ? String(data.priority).toLowerCase()
+      : "medium") as IssueRecord["priority"],
+    notes: String(data.notes || ""),
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
   }
 }
 
-export async function createIssue(issueData: any) {
-  try {
-    // Always use mock implementation in v0.dev
-    if (USE_MOCK) {
-      await new Promise((resolve) => setTimeout(resolve, 800))
-      return {
-        success: true,
-        issue: {
-          id: Date.now().toString(),
-          ...issueData,
-          status: "open",
-          createdAt: new Date().toISOString(),
-        },
-      }
-    }
+export async function getIssues(options?: { allUsers?: boolean }): Promise<{ issues: IssueRecord[] }> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ issues: any[] }>("issues")
+    return { issues: (res.issues || []).map((i) => normalizeIssueDoc(String(i.id), i)) }
+  }
 
-    const response = await fetch(`${API_BASE_URL}/issues`, {
+  const uid = auth.currentUser?.uid
+  if (!uid) return { issues: [] }
+
+  const path = "issues"
+  try {
+    const q = options?.allUsers
+      ? query(collection(db, path), limit(100))
+      : query(collection(db, path), where("reporterId", "==", uid), limit(100))
+    const snap = await getDocs(q)
+    const issues = snap.docs
+      .map((d) => normalizeIssueDoc(d.id, d.data()))
+      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+    return { issues }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path)
+  }
+}
+
+export async function createIssue(issueData: {
+  title?: string
+  issueType: string
+  description: string
+  priority?: "low" | "medium" | "high"
+  reporterName?: string
+  department?: string
+}): Promise<{ issue: IssueRecord }> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ issue: any }>("issues", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
       body: JSON.stringify(issueData),
-      credentials: "include",
     })
+    return { issue: normalizeIssueDoc(String(res.issue.id), res.issue) }
+  }
 
-    if (!response.ok) {
-      const error = await response.json()
-      throw new Error(error.message || "Failed to create issue")
-    }
+  const uid = auth.currentUser?.uid
+  if (!uid) throw new Error("You must be signed in to report an issue.")
 
-    return await response.json()
+  const issueId = makeSafeId("iss")
+  const path = `issues/${issueId}`
+  const payload = {
+    reporterId: uid,
+    reporterName: (issueData.reporterName || auth.currentUser?.displayName || "Employee").slice(0, 120),
+    department: (issueData.department || "General").slice(0, 80),
+    issueType: issueData.issueType.trim().slice(0, 80),
+    title: (issueData.title || issueData.issueType).trim().slice(0, 150),
+    description: issueData.description.trim().slice(0, 2000),
+    status: "pending",
+    priority: issueData.priority || "medium",
+    notes: "",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    await setDoc(doc(db, "issues", issueId), payload)
+    const nowIso = new Date().toISOString()
+    return { issue: normalizeIssueDoc(issueId, { ...payload, createdAt: nowIso, updatedAt: nowIso }) }
   } catch (error) {
-    console.error("Create issue error:", error)
-    throw error
+    handleFirestoreError(error, OperationType.CREATE, path)
   }
 }
 
-// Blockchain verification
-export async function verifyAttendanceRecord(recordId: string) {
-  try {
-    // Always use mock implementation in v0.dev
-    if (USE_MOCK) {
-      await new Promise((resolve) => setTimeout(resolve, 1200))
-      return {
-        verified: true,
-        blockchainInfo: {
-          blockNumber: "12345678",
-          timestamp: new Date().toISOString(),
-          transactionHash:
-            "0x" +
-            Array(64)
-              .fill(0)
-              .map(() => Math.floor(Math.random() * 16).toString(16))
-              .join(""),
-        },
-      }
-    }
-
-    const response = await fetch(`${API_BASE_URL}/blockchain/verify?recordId=${recordId}`, {
-      credentials: "include",
+export async function updateIssue(
+  id: string,
+  updates: { status?: IssueRecord["status"]; notes?: string; priority?: IssueRecord["priority"] },
+): Promise<{ issue: IssueRecord }> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ issue: any }>(`issues/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(updates),
     })
+    return { issue: normalizeIssueDoc(String(res.issue.id), res.issue) }
+  }
 
-    if (!response.ok) {
-      const error = await response.json()
-      throw new Error(error.message || "Failed to verify record")
+  const path = `issues/${id}`
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() }
+  if (updates.status) payload.status = updates.status
+  if (updates.notes !== undefined) payload.notes = updates.notes.slice(0, 1000)
+  if (updates.priority) payload.priority = updates.priority
+
+  try {
+    const ref = doc(db, "issues", id)
+    await updateDoc(ref, payload)
+    const snap = await getDoc(ref)
+    return { issue: normalizeIssueDoc(id, snap.data() || payload) }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path)
+  }
+}
+
+// --- Bulletins ---
+
+function normalizeBulletinDoc(id: string, data: Record<string, any>): BulletinRecord {
+  return {
+    id,
+    title: String(data.title || ""),
+    content: String(data.content || ""),
+    priority: (["low", "medium", "high"].includes(data.priority) ? data.priority : "medium") as BulletinRecord["priority"],
+    authorId: String(data.authorId || ""),
+    authorName: String(data.authorName || data.author?.name || "Admin"),
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  }
+}
+
+export async function getBulletins(): Promise<{ bulletins: BulletinRecord[] }> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ bulletins: any[] }>("bulletins")
+    return { bulletins: (res.bulletins || []).map((b) => normalizeBulletinDoc(String(b.id), b)) }
+  }
+
+  if (!auth.currentUser) return { bulletins: [] }
+  const path = "bulletins"
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, path),
+        where("priority", "in", ["low", "medium", "high"]),
+        limit(50),
+      ),
+    )
+    const bulletins = snap.docs
+      .map((d) => normalizeBulletinDoc(d.id, d.data()))
+      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+    return { bulletins }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path)
+  }
+}
+
+export async function createBulletin(bulletinData: {
+  title: string
+  content: string
+  priority?: "low" | "medium" | "high"
+  authorName?: string
+}): Promise<{ bulletin: BulletinRecord }> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ bulletin: any }>("bulletins", {
+      method: "POST",
+      body: JSON.stringify(bulletinData),
+    })
+    return { bulletin: normalizeBulletinDoc(String(res.bulletin.id), res.bulletin) }
+  }
+
+  const uid = auth.currentUser?.uid
+  if (!uid) throw new Error("You must be signed in to create a bulletin.")
+
+  const bulletinId = makeSafeId("blt")
+  const path = `bulletins/${bulletinId}`
+  const payload = {
+    title: bulletinData.title.trim().slice(0, 150),
+    content: bulletinData.content.trim().slice(0, 2000),
+    priority: bulletinData.priority || "medium",
+    authorId: uid,
+    authorName: (bulletinData.authorName || auth.currentUser?.displayName || "Admin").slice(0, 120),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    await setDoc(doc(db, "bulletins", bulletinId), payload)
+    const nowIso = new Date().toISOString()
+    return { bulletin: normalizeBulletinDoc(bulletinId, { ...payload, createdAt: nowIso, updatedAt: nowIso }) }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+export async function deleteBulletin(id: string): Promise<void> {
+  if (isExpressMode()) {
+    await expressFetch(`bulletins/${encodeURIComponent(id)}`, { method: "DELETE" })
+    return
+  }
+
+  const path = `bulletins/${id}`
+  try {
+    await deleteDoc(doc(db, "bulletins", id))
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path)
+  }
+}
+
+// --- Payroll ---
+
+export async function getPayrolls(): Promise<PayrollRecord[]> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ payrolls: any[] }>("payroll")
+    return (res.payrolls || []).map((p) => ({
+      id: String(p.id),
+      month: String(p.month || ""),
+      department: String(p.department || "all"),
+      status: p.status || "draft",
+      totalAmount: Number(p.amount ?? p.totalAmount) || 0,
+      employeeCount: Number(p.employeeCount) || 0,
+      createdBy: String(p.userId || p.createdBy || ""),
+      createdAt: toIsoString(p.createdAt),
+      updatedAt: toIsoString(p.updatedAt),
+    }))
+  }
+
+  if (!auth.currentUser) return []
+  const path = "payrolls"
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, path),
+        where("status", "in", ["draft", "finalized", "processed"]),
+        limit(50),
+      ),
+    )
+    return snap.docs
+      .map((d) => {
+        const data = d.data()
+        return {
+          id: d.id,
+          month: String(data.month || ""),
+          department: String(data.department || "all"),
+          status: data.status || "draft",
+          totalAmount: Number(data.totalAmount) || 0,
+          employeeCount: Number(data.employeeCount) || 0,
+          createdBy: String(data.createdBy || ""),
+          createdAt: toIsoString(data.createdAt),
+          updatedAt: toIsoString(data.updatedAt),
+        }
+      })
+      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path)
+  }
+}
+
+export async function savePayroll(payrollData: {
+  month: string
+  department: string
+  status: "draft" | "finalized" | "processed"
+  totalAmount: number
+  employeeCount: number
+}): Promise<PayrollRecord> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ payroll: any }>("payroll", {
+      method: "POST",
+      body: JSON.stringify({
+        month: payrollData.month,
+        department: payrollData.department,
+        status: payrollData.status,
+        amount: payrollData.totalAmount,
+        employeeCount: payrollData.employeeCount,
+      }),
+    })
+    return {
+      id: String(res.payroll.id),
+      month: res.payroll.month,
+      department: res.payroll.department,
+      status: res.payroll.status,
+      totalAmount: Number(res.payroll.amount) || 0,
+      employeeCount: Number(res.payroll.employeeCount) || 0,
+      createdBy: String(res.payroll.userId || ""),
+      createdAt: toIsoString(res.payroll.createdAt),
+      updatedAt: toIsoString(res.payroll.updatedAt),
+    }
+  }
+
+  const uid = auth.currentUser?.uid
+  if (!uid) throw new Error("You must be signed in to manage payroll.")
+
+  const payrollId = makeSafeId("pay")
+  const path = `payrolls/${payrollId}`
+  const payload = {
+    month: payrollData.month.slice(0, 40),
+    department: payrollData.department.slice(0, 80),
+    status: payrollData.status,
+    totalAmount: Math.max(0, Number(payrollData.totalAmount) || 0),
+    employeeCount: Math.max(0, Number(payrollData.employeeCount) || 0),
+    createdBy: uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    await setDoc(doc(db, "payrolls", payrollId), payload)
+    const nowIso = new Date().toISOString()
+    return { id: payrollId, ...payload, createdAt: nowIso, updatedAt: nowIso }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+// --- Audit Logs (replaces localStorage.recentActivities) ---
+
+export async function getAuditLogs(options?: { allUsers?: boolean; max?: number }): Promise<AuditLogRecord[]> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ logs: any[] }>("audit-logs")
+    return (res.logs || []).map((l) => ({
+      id: String(l.id),
+      eventType: String(l.eventType || "Activity"),
+      description: String(l.description || ""),
+      userId: String(l.userId || ""),
+      userEmail: String(l.userEmail || ""),
+      userName: String(l.userName || l.userEmail || "User"),
+      userRole: String(l.userRole || "employee"),
+      createdAt: toIsoString(l.createdAt),
+    }))
+  }
+
+  const uid = auth.currentUser?.uid
+  if (!uid) return []
+
+  const path = "auditLogs"
+  try {
+    const maxItems = options?.max || 50
+    const q = options?.allUsers
+      ? query(collection(db, path), orderBy("createdAt", "desc"), limit(maxItems))
+      : query(collection(db, path), where("userId", "==", uid), limit(maxItems))
+    const snap = await getDocs(q)
+    return snap.docs
+      .map((d) => {
+        const data = d.data()
+        return {
+          id: d.id,
+          eventType: String(data.eventType || "Activity"),
+          description: String(data.description || ""),
+          userId: String(data.userId || ""),
+          userEmail: String(data.userEmail || ""),
+          userName: String(data.userName || "User"),
+          userRole: String(data.userRole || "employee"),
+          createdAt: toIsoString(data.createdAt),
+        }
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path)
+  }
+}
+
+export async function createAuditLog(entry: {
+  eventType: string
+  description: string
+  userRole?: string
+  userName?: string
+  userEmail?: string
+}): Promise<void> {
+  if (isExpressMode()) {
+    await expressFetch("audit-logs", {
+      method: "POST",
+      body: JSON.stringify({ eventType: entry.eventType, description: entry.description }),
+    }).catch(() => {})
+    return
+  }
+
+  const uid = auth.currentUser?.uid
+  if (!uid) return
+
+  const logId = makeSafeId("log")
+  const path = `auditLogs/${logId}`
+  try {
+    await setDoc(doc(db, "auditLogs", logId), {
+      eventType: entry.eventType.slice(0, 80),
+      description: entry.description.slice(0, 500),
+      userId: uid,
+      userEmail: (entry.userEmail || auth.currentUser?.email || "").slice(0, 200),
+      userName: (entry.userName || auth.currentUser?.displayName || "User").slice(0, 120),
+      userRole: (entry.userRole || "employee").slice(0, 40),
+      createdAt: serverTimestamp(),
+    })
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+// --- Settings (replaces localStorage adminSettings/hrSettings/userSettings) ---
+
+export async function getSettings<T extends object>(
+  settingId: string,
+  fallback: T,
+): Promise<T> {
+  if (isExpressMode() || !auth.currentUser) return fallback
+
+  const path = `settings/${settingId}`
+  try {
+    const snap = await getDoc(doc(db, "settings", settingId))
+    if (!snap.exists()) return fallback
+    const payload = snap.data()?.payload
+    return payload && typeof payload === "object" ? ({ ...fallback, ...payload } as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+export async function saveSettings<T extends object>(
+  settingId: string,
+  scope: "admin" | "hr" | "user",
+  payload: T,
+): Promise<void> {
+  if (isExpressMode()) return
+  const uid = auth.currentUser?.uid
+  if (!uid) throw new Error("You must be signed in to save settings.")
+
+  const path = `settings/${settingId}`
+  try {
+    await setDoc(doc(db, "settings", settingId), {
+      scope,
+      ownerId: uid,
+      payload,
+      updatedAt: serverTimestamp(),
+    })
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path)
+  }
+}
+
+// --- Record Integrity Verification ---
+
+export async function getBlockchainStatus(): Promise<{
+  mode: "on-chain" | "read-only" | "off-chain-hash"
+  network: string | null
+  chainId: string | null
+  contractAddress: string | null
+  signerAddress: string | null
+  totalAnchored: string | null
+  explorerBaseUrl?: string
+}> {
+  if (isExpressMode()) {
+    return expressFetch("blockchain/status")
+  }
+  const idToken = await auth.currentUser?.getIdToken()
+  if (!idToken) {
+    return {
+      mode: "off-chain-hash",
+      network: null,
+      chainId: null,
+      contractAddress: null,
+      signerAddress: null,
+      totalAnchored: null,
+    }
+  }
+  const res = await fetch("/api/blockchain/status", {
+    headers: { Authorization: `Bearer ${idToken}` },
+  })
+  if (!res.ok) {
+    return {
+      mode: "off-chain-hash",
+      network: null,
+      chainId: null,
+      contractAddress: null,
+      signerAddress: null,
+      totalAnchored: null,
+    }
+  }
+  return res.json()
+}
+
+export async function verifyAttendanceRecord(recordId: string): Promise<{
+  verified: boolean
+  hash: string | null
+  txHash?: string | null
+  anchoredOnChain?: boolean
+  explorerUrl?: string | null
+  timestamp: string
+}> {
+  if (isExpressMode()) {
+    return expressFetch("blockchain/verify", {
+      method: "POST",
+      body: JSON.stringify({ recordId }),
+    })
+  }
+
+  const path = `attendance/${recordId}`
+  try {
+    const snap = await getDoc(doc(db, "attendance", recordId))
+    if (!snap.exists()) {
+      return { verified: false, hash: null, txHash: null, anchoredOnChain: false, explorerUrl: null, timestamp: new Date().toISOString() }
+    }
+    const data = snap.data()
+    const expectedHash = await computeRecordHash({
+      userId: data.userId,
+      date: data.date,
+      checkIn: data.checkIn,
+      status: data.status,
+      location: data.location || null,
+    })
+    const hashMatches = Boolean(data.blockchainHash && data.blockchainHash === expectedHash)
+
+    let anchoredOnChain = false
+    let checkedOnChain = false
+    let explorerUrl: string | null = null
+
+    try {
+      const idToken = await auth.currentUser?.getIdToken()
+      if (idToken) {
+        const res = await fetch("/api/blockchain/verify", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ recordHash: expectedHash, txHash: data.txHash || null }),
+        })
+        if (res.ok) {
+          const onChain = await res.json()
+          checkedOnChain = Boolean(onChain.checkedOnChain)
+          anchoredOnChain = Boolean(onChain.anchoredOnChain)
+          explorerUrl = onChain.explorerUrl || null
+        }
+      }
+    } catch {
+      // Fall back to SHA-256 verification if RPC check is unavailable
     }
 
-    return await response.json()
+    return {
+      verified: checkedOnChain ? hashMatches && anchoredOnChain : hashMatches,
+      hash: data.blockchainHash || null,
+      txHash: data.txHash || null,
+      anchoredOnChain,
+      explorerUrl,
+      timestamp: toIsoString(data.createdAt),
+    }
   } catch (error) {
-    console.error("Verify record error:", error)
-    throw error
+    handleFirestoreError(error, OperationType.GET, path)
   }
 }

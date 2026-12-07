@@ -1,7 +1,7 @@
 "use client"
 
-import { useState } from "react"
-import { Check, X } from "lucide-react"
+import { useState, useEffect, useCallback } from "react"
+import { Check, X, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -16,80 +16,89 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-
-// Mock data for leave applications
-const initialApplications = [
-  {
-    id: "1",
-    employeeName: "John Doe",
-    employeeId: "EMP001",
-    department: "Engineering",
-    type: "Annual Leave",
-    startDate: "2024-03-20",
-    endDate: "2024-03-25",
-    days: 6,
-    reason: "Family vacation",
-    status: "Pending",
-    appliedOn: "2024-03-10",
-  },
-  {
-    id: "2",
-    employeeName: "Jane Smith",
-    employeeId: "EMP002",
-    department: "Marketing",
-    type: "Sick Leave",
-    startDate: "2024-03-15",
-    endDate: "2024-03-16",
-    days: 2,
-    reason: "Medical appointment",
-    status: "Approved",
-    appliedOn: "2024-03-08",
-    approvedBy: "HR Manager",
-    approvalDate: "2024-03-09",
-  },
-]
+import { toast } from "@/components/ui/use-toast"
+import {
+  getLeaveApplications,
+  updateLeaveApplication,
+  createAuditLog,
+  type LeaveApplication,
+} from "@/lib/api-client"
+import { useAuth } from "@/components/auth-provider"
 
 interface LeaveManagementProps {
-  userRole: "hr" | "department_head"
-  department?: string // Required for department heads
+  userRole: "hr" | "department_head" | "supervisor" | "admin"
+  department?: string
 }
 
 export function LeaveManagement({ userRole, department }: LeaveManagementProps) {
-  const [applications, setApplications] = useState(initialApplications)
-  const [selectedApp, setSelectedApp] = useState<(typeof initialApplications)[0] | null>(null)
+  const { profile } = useAuth()
+  const [applications, setApplications] = useState<LeaveApplication[]>([])
+  const [selectedApp, setSelectedApp] = useState<LeaveApplication | null>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [comment, setComment] = useState("")
   const [filter, setFilter] = useState("all")
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
 
-  // Filter applications based on role and department
+  const loadApplications = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await getLeaveApplications({ allUsers: true })
+      setApplications(res.applications)
+    } catch (error) {
+      console.error("Failed to fetch leave requests:", error)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadApplications()
+  }, [loadApplications])
+
   const filteredApplications = applications.filter((app) => {
-    if (userRole === "department_head" && app.department !== department) {
+    if (userRole === "department_head" && department && app.department.toLowerCase() !== department.toLowerCase()) {
       return false
     }
     if (filter === "all") return true
     return app.status.toLowerCase() === filter.toLowerCase()
   })
 
-  const handleAction = (action: "approve" | "reject") => {
+  const handleAction = async (action: "approved" | "rejected") => {
     if (!selectedApp) return
+    setSaving(true)
+    try {
+      const res = await updateLeaveApplication(
+        selectedApp.id,
+        action,
+        comment,
+        profile?.name || (userRole === "hr" ? "HR Manager" : "Supervisor"),
+      )
+      setApplications((prev) => prev.map((app) => (app.id === selectedApp.id ? res.application : app)))
+      await createAuditLog({
+        eventType: "Leave Review",
+        description: `${action === "approved" ? "Approved" : "Rejected"} ${selectedApp.userName}'s ${selectedApp.leaveType} request`,
+        userRole: profile?.role,
+        userName: profile?.name,
+        userEmail: profile?.email,
+      }).catch(() => {})
 
-    setApplications((prev) =>
-      prev.map((app) =>
-        app.id === selectedApp.id
-          ? {
-              ...app,
-              status: action === "approve" ? "Approved" : "Rejected",
-              approvedBy: userRole === "hr" ? "HR Manager" : "Department Head",
-              approvalDate: new Date().toISOString().split("T")[0],
-              comment,
-            }
-          : app,
-      ),
-    )
-
-    setIsDialogOpen(false)
-    setSelectedApp(null)
-    setComment("")
+      toast({
+        title: `Request ${action}`,
+        description: `${selectedApp.userName}'s leave request has been updated.`,
+      })
+      setIsDialogOpen(false)
+      setSelectedApp(null)
+      setComment("")
+    } catch (error) {
+      toast({
+        title: "Update Failed",
+        description: error instanceof Error ? error.message : "Failed to update leave request.",
+        variant: "destructive",
+      })
+    } finally {
+      setSaving(false)
+    }
   }
 
   const getStatusBadge = (status: string) => {
@@ -105,13 +114,18 @@ export function LeaveManagement({ userRole, department }: LeaveManagementProps) 
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Leave Applications</CardTitle>
-        <CardDescription>
-          {userRole === "hr"
-            ? "Manage all employee leave applications"
-            : `Manage leave applications for ${department} department`}
-        </CardDescription>
+      <CardHeader className="flex flex-row items-center justify-between">
+        <div>
+          <CardTitle>Leave Applications</CardTitle>
+          <CardDescription>
+            {userRole === "hr"
+              ? "Manage all employee leave applications"
+              : `Manage leave applications for ${department || "your"} department`}
+          </CardDescription>
+        </div>
+        <Button variant="outline" size="icon" onClick={() => void loadApplications()} disabled={loading}>
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+        </Button>
       </CardHeader>
       <CardContent>
         <div className="mb-4">
@@ -128,7 +142,7 @@ export function LeaveManagement({ userRole, department }: LeaveManagementProps) 
           </Select>
         </div>
 
-        <div className="rounded-md border">
+        <div className="rounded-md border overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
@@ -140,53 +154,48 @@ export function LeaveManagement({ userRole, department }: LeaveManagementProps) 
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredApplications.map((app) => (
-                <TableRow key={app.id}>
-                  <TableCell>
-                    {app.employeeName}
-                    <div className="text-xs text-muted-foreground">{app.employeeId}</div>
-                  </TableCell>
-                  <TableCell>{app.type}</TableCell>
-                  <TableCell>
-                    {app.startDate} to {app.endDate}
-                    <div className="text-xs text-muted-foreground">{app.days} days</div>
-                  </TableCell>
-                  <TableCell>{getStatusBadge(app.status)}</TableCell>
-                  <TableCell className="text-right">
-                    {app.status === "Pending" && (
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-8 border-green-500 text-green-600 hover:bg-green-50"
-                          onClick={() => {
-                            setSelectedApp(app)
-                            setIsDialogOpen(true)
-                          }}
-                        >
-                          <Check className="mr-1 h-4 w-4" />
-                          Approve
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-8 border-red-500 text-red-600 hover:bg-red-50"
-                          onClick={() => {
-                            setSelectedApp(app)
-                            setIsDialogOpen(true)
-                          }}
-                        >
-                          <X className="mr-1 h-4 w-4" />
-                          Reject
-                        </Button>
-                      </div>
-                    )}
+              {loading ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
+                    Loading leave applications...
                   </TableCell>
                 </TableRow>
-              ))}
-              {filteredApplications.length === 0 && (
+              ) : filteredApplications.length > 0 ? (
+                filteredApplications.map((app) => (
+                  <TableRow key={app.id}>
+                    <TableCell>
+                      {app.userName}
+                      <div className="text-xs text-muted-foreground">{app.department}</div>
+                    </TableCell>
+                    <TableCell>{app.leaveType}</TableCell>
+                    <TableCell>
+                      {app.startDate} to {app.endDate}
+                      <div className="text-xs text-muted-foreground">{app.days} days</div>
+                    </TableCell>
+                    <TableCell>{getStatusBadge(app.status)}</TableCell>
+                    <TableCell className="text-right">
+                      {app.status === "pending" && (
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 border-green-500 text-green-600 hover:bg-green-50"
+                            onClick={() => {
+                              setSelectedApp(app)
+                              setIsDialogOpen(true)
+                            }}
+                          >
+                            <Check className="mr-1 h-4 w-4" />
+                            Review
+                          </Button>
+                        </div>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))
+              ) : (
                 <TableRow>
-                  <TableCell colSpan={5} className="h-24 text-center">
+                  <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
                     No leave applications found
                   </TableCell>
                 </TableRow>
@@ -201,7 +210,7 @@ export function LeaveManagement({ userRole, department }: LeaveManagementProps) 
               <DialogHeader>
                 <DialogTitle>Review Leave Application</DialogTitle>
                 <DialogDescription>
-                  {selectedApp.employeeName}&apos;s {selectedApp.type} request
+                  {selectedApp.userName}&apos;s {selectedApp.leaveType} request
                 </DialogDescription>
               </DialogHeader>
               <div className="grid gap-4 py-4">
@@ -228,13 +237,18 @@ export function LeaveManagement({ userRole, department }: LeaveManagementProps) 
                 <div className="flex w-full justify-between">
                   <Button
                     variant="outline"
-                    onClick={() => handleAction("reject")}
+                    disabled={saving}
+                    onClick={() => void handleAction("rejected")}
                     className="border-red-500 text-red-600 hover:bg-red-50"
                   >
                     <X className="mr-2 h-4 w-4" />
                     Reject
                   </Button>
-                  <Button onClick={() => handleAction("approve")} className="bg-green-600 hover:bg-green-700">
+                  <Button
+                    disabled={saving}
+                    onClick={() => void handleAction("approved")}
+                    className="bg-green-600 hover:bg-green-700"
+                  >
                     <Check className="mr-2 h-4 w-4" />
                     Approve
                   </Button>

@@ -16,97 +16,82 @@ import {
   ResponsiveContainer,
 } from "recharts"
 import { Clock, Calendar, TrendingUp } from "lucide-react"
-
-interface AttendanceRecord {
-  id: string
-  employeeId: string
-  employeeName: string
-  date: string
-  checkIn: string
-  checkOut: string | null
-  currentStatus?: "in" | "out" | "break" | "overtime"
-  totalBreakTime: number
-  overtime: number
-  status: "In Progress" | "Completed"
-}
+import { getAttendanceRecords, type AttendanceRecord } from "@/lib/api-client"
+import { useAuth } from "@/components/auth-provider"
 
 export function EmployeeAnalytics() {
+  const { profile } = useAuth()
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([])
 
-  // Fetch attendance data from localStorage
   useEffect(() => {
-    const storedRecords = JSON.parse(localStorage.getItem("attendanceHistory") || "[]")
-    setAttendanceRecords(storedRecords)
-  }, [])
+    if (!profile) return
+    void getAttendanceRecords({ userId: profile.uid })
+      .then((res) => setAttendanceRecords(res.records))
+      .catch((error) => console.error("Failed to fetch employee analytics:", error))
+  }, [profile])
 
-  // Generate deterministic weekly attendance data (avoids SSR/client hydration mismatch)
-  const generateWeeklyData = () => {
-    return [
-      { day: "Mon", workHours: 8.2, breakTime: 45 },
-      { day: "Tue", workHours: 8.5, breakTime: 40 },
-      { day: "Wed", workHours: 7.9, breakTime: 50 },
-      { day: "Thu", workHours: 8.8, breakTime: 35 },
-      { day: "Fri", workHours: 8.1, breakTime: 45 },
-      { day: "Sat", workHours: 0, breakTime: 0 },
-      { day: "Sun", workHours: 0, breakTime: 0 },
-    ]
+  const completedRecords = attendanceRecords.filter((r) => Boolean(r.checkOut) || r.status === "out")
+
+  const totalWorkSeconds = completedRecords.reduce((sum, record) => {
+    if (!record.checkIn || !record.checkOut) return sum
+    const diff = (new Date(record.checkOut).getTime() - new Date(record.checkIn).getTime()) / 1000
+    return sum + Math.max(0, diff - (record.totalBreakTime || 0))
+  }, 0)
+
+  const totalBreakSeconds = completedRecords.reduce((sum, record) => sum + (record.totalBreakTime || 0), 0)
+  const overtimeDays = attendanceRecords.filter((r) => r.overtime > 0).length
+
+  const metrics = {
+    totalDays: attendanceRecords.length,
+    avgWorkHours: completedRecords.length
+      ? Math.round((totalWorkSeconds / completedRecords.length / 3600) * 10) / 10
+      : 0,
+    avgBreakTime: completedRecords.length ? Math.round(totalBreakSeconds / completedRecords.length / 60) : 0,
+    overtimeDays,
   }
 
-  // Generate deterministic monthly attendance data
-  const generateMonthlyData = () => {
-    return [
-      { week: "Week 1", onTime: 5, late: 0, absent: 0 },
-      { week: "Week 2", onTime: 4, late: 1, absent: 0 },
-      { week: "Week 3", onTime: 5, late: 0, absent: 0 },
-      { week: "Week 4", onTime: 4, late: 1, absent: 0 },
-    ]
+  const dayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+  const weeklyMap = new Map<string, { day: string; workHours: number; breakTime: number }>()
+  for (const label of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]) {
+    weeklyMap.set(label, { day: label, workHours: 0, breakTime: 0 })
   }
 
-  // Calculate metrics from real data
-  const calculateMetrics = () => {
-    if (attendanceRecords.length === 0) {
-      return {
-        totalDays: 0,
-        avgWorkHours: 0,
-        avgBreakTime: 0,
-        overtimeDays: 0,
-      }
+  attendanceRecords.slice(0, 7).forEach((rec) => {
+    const d = new Date(rec.date + "T00:00:00")
+    const dayKey = dayLabels[d.getDay()] || "Mon"
+    const entry = weeklyMap.get(dayKey)
+    if (!entry) return
+    if (rec.checkIn && rec.checkOut) {
+      const hrs = Math.max(
+        0,
+        (new Date(rec.checkOut).getTime() - new Date(rec.checkIn).getTime()) / 3600000 - (rec.totalBreakTime || 0) / 3600,
+      )
+      entry.workHours = Math.round((entry.workHours + hrs) * 10) / 10
     }
+    entry.breakTime += Math.round((rec.totalBreakTime || 0) / 60)
+  })
+  const weeklyData = Array.from(weeklyMap.values())
 
-    const completedRecords = attendanceRecords.filter((r) => r.status === "Completed")
-    const totalWorkTime = completedRecords.reduce((sum, record) => {
-      if (!record.checkIn || !record.checkOut) return sum
-      const checkIn = new Date(record.checkIn).getTime()
-      const checkOut = new Date(record.checkOut).getTime()
-      const workTime = (checkOut - checkIn) / 1000 // in seconds
-      return sum + workTime - (record.totalBreakTime || 0)
-    }, 0)
-
-    const totalBreakTime = completedRecords.reduce((sum, record) => sum + (record.totalBreakTime || 0), 0)
-    const overtimeDays = completedRecords.filter((r) => r.overtime > 0).length
-
+  const monthlyData = [1, 2, 3, 4].map((weekNum) => {
+    const matching = attendanceRecords.filter((r) => {
+      const dayOfMonth = Number(r.date.split("-")[2] || 1)
+      return Math.ceil(dayOfMonth / 7) === weekNum
+    })
     return {
-      totalDays: completedRecords.length,
-      avgWorkHours: completedRecords.length
-        ? Math.round((totalWorkTime / completedRecords.length / 3600) * 10) / 10
-        : 0,
-      avgBreakTime: completedRecords.length ? Math.round(totalBreakTime / completedRecords.length / 60) : 0,
-      overtimeDays,
+      week: `Week ${weekNum}`,
+      onTime: matching.filter((r) => r.status !== "late" && r.status !== "absent").length,
+      late: matching.filter((r) => r.status === "late").length,
+      absent: matching.filter((r) => r.status === "absent").length,
     }
-  }
-
-  const metrics = calculateMetrics()
-  const weeklyData = generateWeeklyData()
-  const monthlyData = generateMonthlyData()
+  })
 
   return (
     <Card className="border-steel-blue">
       <CardHeader>
         <CardTitle className="text-navy">My Attendance Analytics</CardTitle>
-        <CardDescription>Personal attendance patterns and statistics</CardDescription>
+        <CardDescription>Personal attendance patterns computed from your saved records</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        {/* Key Metrics */}
         <div className="grid gap-4 md:grid-cols-4">
           <div className="rounded-lg border border-steel-blue/30 p-4">
             <div className="flex items-center">
@@ -123,7 +108,7 @@ export function EmployeeAnalytics() {
               <h3 className="font-medium text-navy">Avg. Work Hours</h3>
             </div>
             <p className="mt-2 text-2xl font-bold text-navy">{metrics.avgWorkHours}h</p>
-            <p className="text-xs text-muted-foreground">Per day</p>
+            <p className="text-xs text-muted-foreground">Per completed shift</p>
           </div>
 
           <div className="rounded-lg border border-steel-blue/30 p-4">
@@ -132,7 +117,7 @@ export function EmployeeAnalytics() {
               <h3 className="font-medium text-navy">Avg. Break Time</h3>
             </div>
             <p className="mt-2 text-2xl font-bold text-navy">{metrics.avgBreakTime} min</p>
-            <p className="text-xs text-muted-foreground">Per day</p>
+            <p className="text-xs text-muted-foreground">Per completed shift</p>
           </div>
 
           <div className="rounded-lg border border-steel-blue/30 p-4">
@@ -145,7 +130,6 @@ export function EmployeeAnalytics() {
           </div>
         </div>
 
-        {/* Charts */}
         <Tabs defaultValue="weekly" className="space-y-4">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="weekly" className="data-[state=active]:bg-steel-blue data-[state=active]:text-white">
@@ -160,19 +144,11 @@ export function EmployeeAnalytics() {
             <Card className="border-steel-blue">
               <CardHeader>
                 <CardTitle className="text-navy">Weekly Work Pattern</CardTitle>
-                <CardDescription>Your work hours and break time for the current week</CardDescription>
+                <CardDescription>Work hours and break time from your recorded shifts</CardDescription>
               </CardHeader>
               <CardContent>
                 <ResponsiveContainer width="100%" height={300}>
-                  <BarChart
-                    data={weeklyData}
-                    margin={{
-                      top: 20,
-                      right: 30,
-                      left: 20,
-                      bottom: 5,
-                    }}
-                  >
+                  <BarChart data={weeklyData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="day" />
                     <YAxis yAxisId="left" orientation="left" stroke="#4682B4" />
@@ -191,25 +167,17 @@ export function EmployeeAnalytics() {
             <Card className="border-steel-blue">
               <CardHeader>
                 <CardTitle className="text-navy">Monthly Attendance</CardTitle>
-                <CardDescription>Your attendance status for the current month</CardDescription>
+                <CardDescription>Attendance breakdown across weeks of the month</CardDescription>
               </CardHeader>
               <CardContent>
                 <ResponsiveContainer width="100%" height={300}>
-                  <LineChart
-                    data={monthlyData}
-                    margin={{
-                      top: 20,
-                      right: 30,
-                      left: 20,
-                      bottom: 5,
-                    }}
-                  >
+                  <LineChart data={monthlyData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="week" />
                     <YAxis />
                     <Tooltip />
                     <Legend />
-                    <Line type="monotone" dataKey="onTime" name="On Time" stroke="#4682B4" strokeWidth={2} />
+                    <Line type="monotone" dataKey="onTime" name="Present" stroke="#4682B4" strokeWidth={2} />
                     <Line type="monotone" dataKey="late" name="Late" stroke="#FFA500" strokeWidth={2} />
                     <Line type="monotone" dataKey="absent" name="Absent" stroke="#DC3545" strokeWidth={2} />
                   </LineChart>
@@ -222,4 +190,3 @@ export function EmployeeAnalytics() {
     </Card>
   )
 }
-

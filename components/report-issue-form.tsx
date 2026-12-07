@@ -1,7 +1,6 @@
 "use client"
 
 import type React from "react"
-
 import { useState } from "react"
 import { AlertCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -17,20 +16,73 @@ import {
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { toast } from "@/components/ui/use-toast"
+import { createIssue, createAuditLog } from "@/lib/api-client"
+import { useAuth } from "@/components/auth-provider"
+
+const issueTypeLabels: Record<string, string> = {
+  "check-in": "Check-in Error",
+  blockchain: "Blockchain Verification Failed",
+  location: "Location Verification Error",
+  missing: "Missing Attendance Record",
+  other: "Other",
+}
 
 export function ReportIssueForm() {
+  const { profile } = useAuth()
   const [open, setOpen] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [formData, setFormData] = useState({
     issueType: "",
     description: "",
   })
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    // In a real app, this would send the issue to the backend
-    console.log("Issue reported:", formData)
-    setFormData({ issueType: "", description: "" })
-    setOpen(false)
+    if (!formData.issueType || !formData.description.trim()) {
+      toast({
+        title: "Missing Details",
+        description: "Please select an issue type and describe the problem.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      const label = issueTypeLabels[formData.issueType] || formData.issueType
+      await createIssue({
+        issueType: label,
+        title: label,
+        description: formData.description.trim(),
+        priority: "medium",
+        reporterName: profile?.name,
+        department: profile?.department,
+      })
+
+      await createAuditLog({
+        eventType: "Issue Reported",
+        description: `${profile?.name || "Employee"} reported: ${label}`,
+        userRole: profile?.role,
+        userName: profile?.name,
+        userEmail: profile?.email,
+      }).catch(() => {})
+
+      toast({
+        title: "Issue Reported",
+        description: "Your issue has been submitted to administrators.",
+      })
+      setFormData({ issueType: "", description: "" })
+      setOpen(false)
+    } catch (error) {
+      toast({
+        title: "Submission Failed",
+        description: error instanceof Error ? error.message : "Could not submit issue.",
+        variant: "destructive",
+      })
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -45,7 +97,7 @@ export function ReportIssueForm() {
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>Report an Issue</DialogTitle>
-            <DialogDescription>Report any problems you're experiencing with the attendance system.</DialogDescription>
+            <DialogDescription>Report any problems you&apos;re experiencing with the attendance system.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
             <div className="grid gap-2">
@@ -54,7 +106,7 @@ export function ReportIssueForm() {
                 value={formData.issueType}
                 onValueChange={(value) => setFormData((prev) => ({ ...prev, issueType: value }))}
               >
-                <SelectTrigger>
+                <SelectTrigger id="issueType">
                   <SelectValue placeholder="Select issue type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -74,11 +126,14 @@ export function ReportIssueForm() {
                 value={formData.description}
                 onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
                 className="min-h-[100px]"
+                required
               />
             </div>
           </div>
           <DialogFooter>
-            <Button type="submit">Submit Issue</Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? "Submitting..." : "Submit Issue"}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

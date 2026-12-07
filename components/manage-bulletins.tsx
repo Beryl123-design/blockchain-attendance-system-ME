@@ -1,9 +1,8 @@
 "use client"
 
 import type React from "react"
-
-import { useState } from "react"
-import { Plus } from "lucide-react"
+import { useState, useEffect, useCallback } from "react"
+import { Plus, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -19,60 +18,102 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { ScrollArea } from "@/components/ui/scroll-area"
-
-// Mock bulletin data (same as in bulletin-board.tsx)
-const initialBulletins = [
-  {
-    id: "1",
-    title: "Protect Your Password",
-    content:
-      "Always use strong passwords with a mix of letters, numbers, and special characters. Never share your passwords with anyone.",
-    date: "2024-03-05",
-  },
-  {
-    id: "2",
-    title: "Beware of Phishing",
-    content: "Be cautious of suspicious emails asking for your credentials. Always verify the sender's address.",
-    date: "2024-03-04",
-  },
-  {
-    id: "3",
-    title: "Two-Factor Authentication",
-    content: "Enable two-factor authentication whenever possible for an extra layer of security.",
-    date: "2024-03-03",
-  },
-]
+import { toast } from "@/components/ui/use-toast"
+import {
+  getBulletins,
+  createBulletin,
+  deleteBulletin as apiDeleteBulletin,
+  createAuditLog,
+  type BulletinRecord,
+} from "@/lib/api-client"
+import { useAuth } from "@/components/auth-provider"
 
 export function ManageBulletins() {
-  const [bulletins, setBulletins] = useState(initialBulletins)
-  const [newBulletin, setNewBulletin] = useState({
-    title: "",
-    content: "",
-  })
+  const { profile } = useAuth()
+  const [bulletins, setBulletins] = useState<BulletinRecord[]>([])
+  const [newBulletin, setNewBulletin] = useState({ title: "", content: "" })
   const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    const bulletin = {
-      id: Date.now().toString(),
-      title: newBulletin.title,
-      content: newBulletin.content,
-      date: new Date().toISOString().split("T")[0],
+  const loadBulletins = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res = await getBulletins()
+      setBulletins(res.bulletins)
+    } catch (error) {
+      console.error("Failed to fetch bulletins:", error)
+    } finally {
+      setLoading(false)
     }
-    setBulletins([bulletin, ...bulletins])
-    setNewBulletin({ title: "", content: "" })
-    setOpen(false)
+  }, [])
+
+  useEffect(() => {
+    void loadBulletins()
+  }, [loadBulletins])
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!newBulletin.title.trim() || !newBulletin.content.trim()) return
+
+    setSaving(true)
+    try {
+      const res = await createBulletin({
+        title: newBulletin.title,
+        content: newBulletin.content,
+        priority: "medium",
+        authorName: profile?.name,
+      })
+      setBulletins((prev) => [res.bulletin, ...prev])
+      await createAuditLog({
+        eventType: "Bulletin Created",
+        description: `Published bulletin "${res.bulletin.title}"`,
+        userRole: profile?.role,
+        userName: profile?.name,
+        userEmail: profile?.email,
+      }).catch(() => {})
+
+      toast({
+        title: "Bulletin Published",
+        description: "The bulletin has been saved to the database.",
+      })
+      setNewBulletin({ title: "", content: "" })
+      setOpen(false)
+    } catch (error) {
+      toast({
+        title: "Publish Failed",
+        description: error instanceof Error ? error.message : "Could not create bulletin.",
+        variant: "destructive",
+      })
+    } finally {
+      setSaving(false)
+    }
   }
 
-  const deleteBulletin = (id: string) => {
-    setBulletins(bulletins.filter((bulletin) => bulletin.id !== id))
+  const handleDelete = async (id: string) => {
+    try {
+      await apiDeleteBulletin(id)
+      setBulletins((prev) => prev.filter((b) => b.id !== id))
+      toast({ title: "Bulletin Deleted" })
+    } catch (error) {
+      toast({
+        title: "Delete Failed",
+        description: error instanceof Error ? error.message : "Could not delete bulletin.",
+        variant: "destructive",
+      })
+    }
   }
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Manage Bulletins</CardTitle>
-        <CardDescription>Create and manage cybersecurity awareness bulletins</CardDescription>
+      <CardHeader className="flex flex-row items-center justify-between">
+        <div>
+          <CardTitle>Manage Bulletins</CardTitle>
+          <CardDescription>Create and manage cybersecurity awareness bulletins</CardDescription>
+        </div>
+        <Button variant="outline" size="icon" onClick={() => void loadBulletins()} disabled={loading}>
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+        </Button>
       </CardHeader>
       <CardContent>
         <div className="mb-4">
@@ -95,13 +136,9 @@ export function ManageBulletins() {
                     <Input
                       id="title"
                       value={newBulletin.title}
-                      onChange={(e) =>
-                        setNewBulletin((prev) => ({
-                          ...prev,
-                          title: e.target.value,
-                        }))
-                      }
+                      onChange={(e) => setNewBulletin((prev) => ({ ...prev, title: e.target.value }))}
                       placeholder="Enter bulletin title"
+                      required
                     />
                   </div>
                   <div className="grid gap-2">
@@ -109,19 +146,17 @@ export function ManageBulletins() {
                     <Textarea
                       id="content"
                       value={newBulletin.content}
-                      onChange={(e) =>
-                        setNewBulletin((prev) => ({
-                          ...prev,
-                          content: e.target.value,
-                        }))
-                      }
+                      onChange={(e) => setNewBulletin((prev) => ({ ...prev, content: e.target.value }))}
                       placeholder="Enter bulletin content"
                       className="min-h-[100px]"
+                      required
                     />
                   </div>
                 </div>
                 <DialogFooter>
-                  <Button type="submit">Create Bulletin</Button>
+                  <Button type="submit" disabled={saving}>
+                    {saving ? "Publishing..." : "Create Bulletin"}
+                  </Button>
                 </DialogFooter>
               </form>
             </DialogContent>
@@ -130,24 +165,33 @@ export function ManageBulletins() {
 
         <ScrollArea className="h-[500px] pr-4">
           <div className="space-y-4">
-            {bulletins.map((bulletin) => (
-              <Card key={bulletin.id}>
-                <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-lg">{bulletin.title}</CardTitle>
-                    <Button variant="destructive" size="sm" onClick={() => deleteBulletin(bulletin.id)}>
-                      Delete
-                    </Button>
-                  </div>
-                  <CardDescription suppressHydrationWarning>
-                    Posted on {new Date(bulletin.date).toLocaleDateString()}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground">{bulletin.content}</p>
-                </CardContent>
-              </Card>
-            ))}
+            {loading ? (
+              <div className="text-center py-8 text-muted-foreground">Loading bulletins...</div>
+            ) : bulletins.length > 0 ? (
+              bulletins.map((bulletin) => (
+                <Card key={bulletin.id}>
+                  <CardHeader className="pb-2">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-lg">{bulletin.title}</CardTitle>
+                      <Button variant="destructive" size="sm" onClick={() => void handleDelete(bulletin.id)}>
+                        Delete
+                      </Button>
+                    </div>
+                    <CardDescription>
+                      Posted on {bulletin.createdAt ? new Date(bulletin.createdAt).toLocaleDateString() : "-"} by{" "}
+                      {bulletin.authorName}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-sm text-muted-foreground">{bulletin.content}</p>
+                  </CardContent>
+                </Card>
+              ))
+            ) : (
+              <div className="text-center py-8 text-muted-foreground">
+                No bulletins published yet. Click &quot;Add New Bulletin&quot; to publish one.
+              </div>
+            )}
           </div>
         </ScrollArea>
       </CardContent>
