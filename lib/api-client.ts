@@ -1219,6 +1219,7 @@ export async function getBlockchainStatus(): Promise<{
   signerAddress: string | null
   totalAnchored: string | null
   explorerBaseUrl?: string
+  hint?: string | null
 }> {
   if (isExpressMode()) {
     return expressFetch("blockchain/status")
