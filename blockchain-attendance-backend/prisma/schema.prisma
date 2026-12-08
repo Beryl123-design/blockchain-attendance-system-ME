@@ -43,15 +43,28 @@ model Attendance {
   date              String    // YYYY-MM-DD for reliable daily queries
   checkIn           DateTime
   checkOut          DateTime?
-  status            String    @default("in") // "in" | "break" | "overtime" | "out" | "present" | "absent" | "late" | "leave"
+  status            String    @default("in") // "in" | "field_work" | "emergency" | "break" | "overtime" | "out" | "present" | "absent" | "late" | "leave"
+  dutyMode          String    @default("office") // "office" | "field_work" | "emergency_callout"
   totalWorkTime     Int?      // in seconds
   totalBreakTime    Int       @default(0) // in seconds
   overtime          Int       @default(0) // in seconds
   breakStartTime    DateTime?
   overtimeStartTime DateTime?
   location          String?
+  latitude          Float?
+  longitude         Float?
+  checkOutLocation  String?
+  checkOutLatitude  Float?
+  checkOutLongitude Float?
+  clockOutMethod    String?   // "office" | "field"
+  faultNote         String?
+  approvalStatus    String    @default("not_required") // "not_required" | "pending" | "approved" | "rejected"
+  approvedBy        String?
+  approvalComment   String?
   blockchainHash    String?
   txHash            String?
+  checkOutHash      String?
+  checkOutTxHash    String?
   verified          Boolean   @default(false)
   userId            Int
   user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -60,6 +73,7 @@ model Attendance {
 
   @@index([userId, date])
   @@index([date])
+  @@index([approvalStatus])
 }
 
 model LeaveRequest {

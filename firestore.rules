@@ -35,6 +35,14 @@ service cloud.firestore {
       return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
     }
 
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || data[field] == null || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalEnum(data, field, allowed) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field] in allowed);
+    }
+
     function isBootstrappedAdmin() {
       return isVerifiedUser() && request.auth.token.email == 'beryldanso@gmail.com';
     }
@@ -99,8 +107,10 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'userId', 'userName', 'userEmail', 'department', 'date', 'checkIn', 'checkOut',
-          'status', 'totalBreakTime', 'overtime', 'breakStartTime', 'overtimeStartTime',
-          'location', 'blockchainHash', 'txHash', 'verified', 'createdAt', 'updatedAt'
+          'status', 'dutyMode', 'totalBreakTime', 'overtime', 'breakStartTime', 'overtimeStartTime',
+          'location', 'latitude', 'longitude', 'checkOutLocation', 'checkOutLatitude', 'checkOutLongitude',
+          'clockOutMethod', 'faultNote', 'approvalStatus', 'approvedBy', 'approvalComment',
+          'blockchainHash', 'txHash', 'checkOutHash', 'checkOutTxHash', 'verified', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.userId)
         && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
@@ -109,14 +119,27 @@ service cloud.firestore {
         && isValidDateString(data.date)
         && data.checkIn is string && data.checkIn.size() >= 1 && data.checkIn.size() <= 64
         && isOptionalString(data, 'checkOut', 64)
-        && data.status in ['in', 'break', 'overtime', 'out', 'present', 'absent', 'late', 'leave']
+        && data.status in ['in', 'field_work', 'emergency', 'break', 'overtime', 'out', 'present', 'absent', 'late', 'leave']
+        && isOptionalEnum(data, 'dutyMode', ['office', 'field_work', 'emergency_callout'])
         && data.totalBreakTime is number && data.totalBreakTime >= 0 && data.totalBreakTime <= 86400
         && data.overtime is number && data.overtime >= 0 && data.overtime <= 86400
         && isOptionalString(data, 'breakStartTime', 64)
         && isOptionalString(data, 'overtimeStartTime', 64)
         && isOptionalString(data, 'location', 120)
+        && isOptionalNumber(data, 'latitude', -90, 90)
+        && isOptionalNumber(data, 'longitude', -180, 180)
+        && isOptionalString(data, 'checkOutLocation', 120)
+        && isOptionalNumber(data, 'checkOutLatitude', -90, 90)
+        && isOptionalNumber(data, 'checkOutLongitude', -180, 180)
+        && isOptionalEnum(data, 'clockOutMethod', ['office', 'field'])
+        && isOptionalString(data, 'faultNote', 300)
+        && isOptionalEnum(data, 'approvalStatus', ['not_required', 'pending', 'approved', 'rejected'])
+        && isOptionalString(data, 'approvedBy', 120)
+        && isOptionalString(data, 'approvalComment', 300)
         && isOptionalString(data, 'blockchainHash', 128)
         && isOptionalString(data, 'txHash', 66)
+        && isOptionalString(data, 'checkOutHash', 128)
+        && isOptionalString(data, 'checkOutTxHash', 66)
         && data.verified is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -273,7 +296,15 @@ service cloud.firestore {
         && isValidAttendanceData(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (incoming().userId == request.auth.uid || isAdmin())
+        && (
+          isAdmin()
+          || (
+            incoming().userId == request.auth.uid
+            && isOptionalEnum(incoming(), 'approvalStatus', ['not_required', 'pending'])
+            && (!('approvedBy' in incoming()) || incoming().approvedBy == null)
+            && (!('approvalComment' in incoming()) || incoming().approvalComment == null)
+          )
+        )
         && exists(/databases/$(database)/documents/users/$(incoming().userId));
 
       allow update: if isVerifiedUser()
@@ -289,7 +320,15 @@ service cloud.firestore {
             && existing().status != 'out'
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'checkOut', 'status', 'totalBreakTime', 'overtime',
-              'breakStartTime', 'overtimeStartTime', 'updatedAt'
+              'breakStartTime', 'overtimeStartTime', 'location', 'latitude', 'longitude',
+              'checkOutLocation', 'checkOutLatitude', 'checkOutLongitude', 'clockOutMethod',
+              'faultNote', 'checkOutHash', 'checkOutTxHash', 'updatedAt'
+            ])
+          )
+          || (
+            isPrivilegedStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'approvalStatus', 'approvedBy', 'approvalComment', 'updatedAt'
             ])
           )
         );
@@ -452,6 +491,7 @@ service cloud.firestore {
         && isValidId(settingId)
         && (
           isAdmin()
+          || settingId == 'schedule'
           || settingId == 'user_' + request.auth.uid
           || (settingId in ['admin', 'hr'] && isPrivilegedStaff())
           || (resource != null && existing().ownerId == request.auth.uid)
@@ -466,7 +506,7 @@ service cloud.firestore {
         && (
           (settingId == 'user_' + request.auth.uid && incoming().scope == 'user' && incoming().ownerId == request.auth.uid)
           || (settingId == 'hr' && incoming().scope == 'hr' && (isAdmin() || isHR()))
-          || (settingId == 'admin' && incoming().scope == 'admin' && isAdmin())
+          || (settingId in ['admin', 'schedule'] && incoming().scope == 'admin' && isAdmin())
         );
 
       allow update: if isVerifiedUser()

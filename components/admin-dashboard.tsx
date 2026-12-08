@@ -35,12 +35,15 @@ import {
   BarChart,
   UserIcon,
   ExternalLink,
+  Zap,
+  MapPin,
 } from "lucide-react"
 import { AddUserForm } from "@/components/add-user-form"
 import { UsersList } from "@/components/users-list"
 import { ManageBulletins } from "@/components/manage-bulletins"
 import { IssuesList } from "@/components/issues-list"
 import { LeaveApplications } from "@/components/leave-applications"
+import { EmergencyApprovals } from "@/components/emergency-approvals"
 import { AttendanceChart } from "@/components/attendance-chart"
 import { AnalyticsDashboard } from "@/components/analytics-dashboard"
 import { UserProfile } from "@/components/user-profile"
@@ -68,6 +71,7 @@ interface AdminSettings {
   lateThreshold: string
   gracePeriod: string
   autoClockOut: boolean
+  requireEmergencyApproval: boolean
   weekendWork: boolean
   emailNotifications: boolean
   smsNotifications: boolean
@@ -83,11 +87,12 @@ interface AdminSettings {
 }
 
 const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
-  workStartTime: "09:00",
+  workStartTime: "08:00",
   workEndTime: "17:00",
   lateThreshold: "15",
   gracePeriod: "5",
   autoClockOut: true,
+  requireEmergencyApproval: true,
   weekendWork: false,
   emailNotifications: true,
   smsNotifications: false,
@@ -97,9 +102,9 @@ const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   dataRetention: "365",
   twoFactorAuth: true,
   ipRestriction: false,
-  companyName: "Blockchain Attendance Systems",
-  companyEmail: "admin@company.com",
-  companyAddress: "123 Innovation Drive, Tech City",
+  companyName: "Electricity Company of Ghana (Accra West - Avenor)",
+  companyEmail: "admin@ecggh.com",
+  companyAddress: "Avenor, Accra West Region, Ghana",
 }
 
 export function AdminDashboard() {
@@ -109,6 +114,7 @@ export function AdminDashboard() {
   const [showEmployeeList, setShowEmployeeList] = useState<string | null>(null)
   const [users, setUsers] = useState<AppUser[]>([])
   const [todayAttendance, setTodayAttendance] = useState<AttendanceRecord[]>([])
+  const [pendingCalloutsCount, setPendingCalloutsCount] = useState(0)
   const [leaveApplications, setLeaveApplications] = useState<LeaveApplication[]>([])
   const [openIssuesCount, setOpenIssuesCount] = useState(0)
   const [recentActivities, setRecentActivities] = useState<AuditLogRecord[]>([])
@@ -122,21 +128,28 @@ export function AdminDashboard() {
     if (!profile) return
     setIsRefreshing(true)
     try {
-      const [usersData, attendanceRes, leavesRes, issuesRes, logsData, savedSettings] = await Promise.all([
-        getUsers(profile),
-        getAttendanceRecords({ allUsers: true, date: today }),
-        getLeaveApplications({ allUsers: true }),
-        getIssues({ allUsers: true }),
-        getAuditLogs({ allUsers: true, max: 20 }),
-        getSettings<AdminSettings>("admin", DEFAULT_ADMIN_SETTINGS),
-      ])
+      const [usersData, attendanceRes, allAttendanceRes, leavesRes, issuesRes, logsData, savedSettings] =
+        await Promise.all([
+          getUsers(profile),
+          getAttendanceRecords({ allUsers: true, date: today }),
+          getAttendanceRecords({ allUsers: true }),
+          getLeaveApplications({ allUsers: true }),
+          getIssues({ allUsers: true }),
+          getAuditLogs({ allUsers: true, max: 20 }),
+          getSettings<AdminSettings>("admin", DEFAULT_ADMIN_SETTINGS),
+        ])
 
       setUsers(usersData)
       setTodayAttendance(attendanceRes.records)
+      setPendingCalloutsCount(
+        allAttendanceRes.records.filter(
+          (r) => (r.dutyMode === "emergency_callout" || r.status === "emergency") && r.approvalStatus === "pending",
+        ).length,
+      )
       setLeaveApplications(leavesRes.applications)
       setOpenIssuesCount(issuesRes.issues.filter((i) => i.status !== "solved" && i.status !== "closed").length)
       setRecentActivities(logsData)
-      setSettings(savedSettings)
+      setSettings({ ...DEFAULT_ADMIN_SETTINGS, ...savedSettings })
     } catch (error) {
       console.error("Failed to load admin dashboard data:", error)
       toast({
@@ -170,17 +183,26 @@ export function AdminDashboard() {
   const handleSaveSettings = async () => {
     setIsSavingSettings(true)
     try {
-      await saveSettings("admin", "admin", settings)
+      await Promise.all([
+        saveSettings("admin", "admin", settings),
+        saveSettings("schedule", "admin", {
+          workStartTime: settings.workStartTime,
+          workEndTime: settings.workEndTime,
+          lateThreshold: settings.lateThreshold,
+          gracePeriod: settings.gracePeriod,
+          requireEmergencyApproval: settings.requireEmergencyApproval,
+        }),
+      ])
       await createAuditLog({
         eventType: "Settings Updated",
-        description: `${profile?.name || "Admin"} updated system settings`,
+        description: `${profile?.name || "Admin"} updated system settings (${settings.workStartTime}–${settings.workEndTime}, emergency approval ${settings.requireEmergencyApproval ? "on" : "optional"})`,
         userRole: profile?.role || "admin",
         userName: profile?.name,
         userEmail: profile?.email,
       })
       toast({
         title: "Settings Saved",
-        description: "System settings have been saved to the database.",
+        description: "ECG schedule policy and system settings have been saved.",
       })
       loadDashboardData()
     } catch (error: any) {
@@ -216,6 +238,7 @@ export function AdminDashboard() {
     { id: "analytics", label: "Analytics", icon: BarChart },
     { id: "users", label: "Users", icon: Users },
     { id: "add-user", label: "Add User", icon: UserPlus },
+    { id: "callouts", label: pendingCalloutsCount > 0 ? `Emergency Call-Outs (${pendingCalloutsCount})` : "Emergency Call-Outs", icon: Zap },
     { id: "leave", label: "Leave Requests", icon: Calendar },
     { id: "bulletins", label: "Bulletins", icon: Bell },
     { id: "issues", label: "Issues", icon: AlertTriangle },
@@ -315,6 +338,22 @@ export function AdminDashboard() {
         <main className="flex-1 p-6 space-y-6">
           {activeTab === "dashboard" && (
             <>
+              {pendingCalloutsCount > 0 && (
+                <Alert className="border-amber-200 bg-amber-50">
+                  <Zap className="h-4 w-4 text-amber-600" />
+                  <AlertDescription className="flex items-center justify-between text-amber-900">
+                    <span>
+                      {pendingCalloutsCount === 1
+                        ? "1 emergency call-out shift is awaiting supervisor approval."
+                        : `${pendingCalloutsCount} emergency call-out shifts are awaiting supervisor approval.`}
+                    </span>
+                    <Button variant="outline" size="sm" onClick={() => setActiveTab("callouts")}>
+                      Review Call-Outs
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              )}
+
               {openIssuesCount > 0 && (
                 <Alert className="border-amber-200 bg-amber-50">
                   <AlertTriangle className="h-4 w-4 text-amber-600" />
@@ -430,6 +469,7 @@ export function AdminDashboard() {
           {activeTab === "analytics" && <AnalyticsDashboard />}
           {activeTab === "users" && <UsersList />}
           {activeTab === "add-user" && <AddUserForm />}
+          {activeTab === "callouts" && <EmergencyApprovals onReviewed={() => void loadDashboardData()} />}
           {activeTab === "leave" && <LeaveApplications />}
           {activeTab === "bulletins" && <ManageBulletins />}
           {activeTab === "issues" && <IssuesList />}
@@ -493,6 +533,18 @@ export function AdminDashboard() {
                     <Switch
                       checked={settings.autoClockOut}
                       onCheckedChange={(checked) => setSettings({ ...settings, autoClockOut: checked })}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <Label>Require Supervisor Approval for Emergency Call-Outs</Label>
+                      <p className="text-xs text-muted-foreground">
+                        Queue after-hours and outage dispatch logs for supervisor review (optional step)
+                      </p>
+                    </div>
+                    <Switch
+                      checked={settings.requireEmergencyApproval}
+                      onCheckedChange={(checked) => setSettings({ ...settings, requireEmergencyApproval: checked })}
                     />
                   </div>
                 </CardContent>
@@ -616,6 +668,7 @@ export function AdminDashboard() {
                   <TableRow>
                     <TableHead>Employee</TableHead>
                     <TableHead>Department</TableHead>
+                    <TableHead>Duty &amp; Location</TableHead>
                     <TableHead>Clock In</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Integrity</TableHead>
@@ -624,7 +677,7 @@ export function AdminDashboard() {
                 <TableBody>
                   {presentRecords.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={5} className="text-center text-muted-foreground py-6">
+                      <TableCell colSpan={6} className="text-center text-muted-foreground py-6">
                         No employees have clocked in today yet.
                       </TableCell>
                     </TableRow>
@@ -633,9 +686,48 @@ export function AdminDashboard() {
                       <TableRow key={record.id}>
                         <TableCell className="font-medium">{record.userName}</TableCell>
                         <TableCell>{record.department}</TableCell>
+                        <TableCell className="text-xs">
+                          <div className="space-y-0.5">
+                            <span className="font-medium text-navy">
+                              {record.dutyMode === "field_work"
+                                ? "Field Work"
+                                : record.dutyMode === "emergency_callout"
+                                  ? "Emergency Call-Out"
+                                  : "Office"}
+                            </span>
+                            {(record.location || typeof record.latitude === "number") && (
+                              <div className="flex items-center gap-1 text-muted-foreground">
+                                <MapPin className="h-3 w-3 shrink-0" />
+                                <span>{record.location || "GPS"}</span>
+                                {typeof record.latitude === "number" && typeof record.longitude === "number" && (
+                                  <span className="font-mono text-[10px]">
+                                    ({record.latitude.toFixed(4)}, {record.longitude.toFixed(4)})
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {record.clockOutMethod === "field" && (
+                              <Badge className="bg-sky-100 text-sky-900 text-[10px]">Field Clock-Out</Badge>
+                            )}
+                          </div>
+                        </TableCell>
                         <TableCell>{new Date(record.checkIn).toLocaleTimeString()}</TableCell>
                         <TableCell>
-                          <Badge className="bg-green-100 text-green-800">{record.status}</Badge>
+                          <Badge
+                            className={
+                              record.status === "field_work"
+                                ? "bg-sky-100 text-sky-900"
+                                : record.status === "emergency"
+                                  ? "bg-amber-100 text-amber-900"
+                                  : "bg-green-100 text-green-800"
+                            }
+                          >
+                            {record.status === "field_work"
+                              ? "Field Work"
+                              : record.status === "emergency"
+                                ? "Emergency"
+                                : record.status}
+                          </Badge>
                         </TableCell>
                         <TableCell>
                           {record.txHash ? (

@@ -406,13 +406,41 @@ app.get("/api/attendance", requireAuth, async (req: AuthenticatedRequest, res) =
 
 app.post("/api/attendance", requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
-    const { date, checkIn, checkOut, status, location, totalBreakTime, overtime } = req.body ?? {};
+    const {
+      date,
+      checkIn,
+      checkOut,
+      status,
+      dutyMode,
+      location,
+      latitude,
+      longitude,
+      faultNote,
+      approvalStatus,
+      totalBreakTime,
+      overtime,
+    } = req.body ?? {};
     const targetUserId = req.auth!.userId;
     const checkInDate = checkIn ? new Date(checkIn) : new Date();
     if (Number.isNaN(checkInDate.getTime())) {
       res.status(400).json({ error: "Invalid check-in timestamp" });
       return;
     }
+
+    const allowedStatuses = ["in", "field_work", "emergency", "break", "overtime", "out", "present", "absent", "late", "leave"];
+    const normalizedStatus = allowedStatuses.includes(String(status)) ? String(status) : "in";
+    const allowedDutyModes = ["office", "field_work", "emergency_callout"];
+    const normalizedDutyMode = allowedDutyModes.includes(String(dutyMode))
+      ? String(dutyMode)
+      : normalizedStatus === "field_work"
+        ? "field_work"
+        : normalizedStatus === "emergency"
+          ? "emergency_callout"
+          : "office";
+    const parsedLat = typeof latitude === "number" && latitude >= -90 && latitude <= 90 ? latitude : null;
+    const parsedLng = typeof longitude === "number" && longitude >= -180 && longitude <= 180 ? longitude : null;
+    const normalizedApproval =
+      approvalStatus === "pending" && normalizedDutyMode === "emergency_callout" ? "pending" : "not_required";
 
     const normalizedDate =
       typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
@@ -423,8 +451,10 @@ app.post("/api/attendance", requireAuth, async (req: AuthenticatedRequest, res) 
       userId: targetUserId,
       date: normalizedDate,
       checkIn: checkInDate.toISOString(),
-      status: String(status || "in"),
+      dutyMode: normalizedDutyMode,
       location: location ? String(location).slice(0, 120) : null,
+      latitude: parsedLat,
+      longitude: parsedLng,
     };
 
     const blockchainHash = computeIntegrityHash(recordPayload);
@@ -436,10 +466,15 @@ app.post("/api/attendance", requireAuth, async (req: AuthenticatedRequest, res) 
         date: normalizedDate,
         checkIn: checkInDate,
         checkOut: checkOut ? new Date(checkOut) : null,
-        status: String(status || "in"),
+        status: normalizedStatus,
+        dutyMode: normalizedDutyMode,
         totalBreakTime: Number.isFinite(Number(totalBreakTime)) ? Number(totalBreakTime) : 0,
         overtime: Number.isFinite(Number(overtime)) ? Number(overtime) : 0,
         location: location ? String(location).slice(0, 120) : null,
+        latitude: parsedLat,
+        longitude: parsedLng,
+        faultNote: faultNote ? String(faultNote).slice(0, 300) : null,
+        approvalStatus: normalizedApproval,
         blockchainHash,
         txHash: anchorResult.txHash,
         verified: true,
@@ -476,17 +511,83 @@ app.put("/api/attendance/:id", requireAuth, async (req: AuthenticatedRequest, re
       return;
     }
 
-    const { checkOut, status, totalBreakTime, overtime, breakStartTime, overtimeStartTime } = req.body ?? {};
+    const {
+      checkOut,
+      status,
+      totalBreakTime,
+      overtime,
+      breakStartTime,
+      overtimeStartTime,
+      location,
+      latitude,
+      longitude,
+      checkOutLocation,
+      checkOutLatitude,
+      checkOutLongitude,
+      clockOutMethod,
+      faultNote,
+      approvalStatus,
+      approvalComment,
+    } = req.body ?? {};
+
+    const allowedStatuses = ["in", "field_work", "emergency", "break", "overtime", "out", "present", "absent", "late", "leave"];
+    const parsedOutLat =
+      typeof checkOutLatitude === "number" && checkOutLatitude >= -90 && checkOutLatitude <= 90 ? checkOutLatitude : null;
+    const parsedOutLng =
+      typeof checkOutLongitude === "number" && checkOutLongitude >= -180 && checkOutLongitude <= 180
+        ? checkOutLongitude
+        : null;
+
+    let checkOutHash: string | undefined;
+    let checkOutTxHash: string | null | undefined;
+    if (checkOut) {
+      const checkOutDate = new Date(checkOut);
+      if (!Number.isNaN(checkOutDate.getTime())) {
+        checkOutHash = computeIntegrityHash({
+          recordId,
+          userId: existing.userId,
+          checkOut: checkOutDate.toISOString(),
+          clockOutMethod: clockOutMethod === "field" ? "field" : "office",
+          checkOutLocation: checkOutLocation ? String(checkOutLocation).slice(0, 120) : null,
+          checkOutLatitude: parsedOutLat,
+          checkOutLongitude: parsedOutLng,
+        });
+        const anchorResult = await anchorAttendanceHash(checkOutHash);
+        checkOutTxHash = anchorResult.txHash;
+      }
+    }
+
+    const updateData: Record<string, unknown> = {
+      ...(checkOut !== undefined ? { checkOut: checkOut ? new Date(checkOut) : null } : {}),
+      ...(typeof status === "string" && allowedStatuses.includes(status) ? { status } : {}),
+      ...(totalBreakTime !== undefined ? { totalBreakTime: Number(totalBreakTime) || 0 } : {}),
+      ...(overtime !== undefined ? { overtime: Number(overtime) || 0 } : {}),
+      ...(breakStartTime !== undefined ? { breakStartTime: breakStartTime ? new Date(breakStartTime) : null } : {}),
+      ...(overtimeStartTime !== undefined ? { overtimeStartTime: overtimeStartTime ? new Date(overtimeStartTime) : null } : {}),
+      ...(location !== undefined ? { location: location ? String(location).slice(0, 120) : null } : {}),
+      ...(typeof latitude === "number" && latitude >= -90 && latitude <= 90 ? { latitude } : {}),
+      ...(typeof longitude === "number" && longitude >= -180 && longitude <= 180 ? { longitude } : {}),
+      ...(checkOutLocation !== undefined
+        ? { checkOutLocation: checkOutLocation ? String(checkOutLocation).slice(0, 120) : null }
+        : {}),
+      ...(parsedOutLat !== null ? { checkOutLatitude: parsedOutLat } : {}),
+      ...(parsedOutLng !== null ? { checkOutLongitude: parsedOutLng } : {}),
+      ...(clockOutMethod === "field" || clockOutMethod === "office" ? { clockOutMethod } : {}),
+      ...(faultNote !== undefined ? { faultNote: faultNote ? String(faultNote).slice(0, 300) : null } : {}),
+      ...(checkOutHash ? { checkOutHash, checkOutTxHash } : {}),
+    };
+
+    if (isPrivileged && (approvalStatus === "approved" || approvalStatus === "rejected")) {
+      updateData.approvalStatus = approvalStatus;
+      updateData.approvedBy = req.auth!.name;
+      if (typeof approvalComment === "string") {
+        updateData.approvalComment = approvalComment.slice(0, 300);
+      }
+    }
+
     const record = await prisma.attendance.update({
       where: { id: recordId },
-      data: {
-        ...(checkOut !== undefined ? { checkOut: checkOut ? new Date(checkOut) : null } : {}),
-        ...(typeof status === "string" ? { status } : {}),
-        ...(totalBreakTime !== undefined ? { totalBreakTime: Number(totalBreakTime) || 0 } : {}),
-        ...(overtime !== undefined ? { overtime: Number(overtime) || 0 } : {}),
-        ...(breakStartTime !== undefined ? { breakStartTime: breakStartTime ? new Date(breakStartTime) : null } : {}),
-        ...(overtimeStartTime !== undefined ? { overtimeStartTime: overtimeStartTime ? new Date(overtimeStartTime) : null } : {}),
-      },
+      data: updateData,
     });
 
     res.json({ record });

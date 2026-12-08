@@ -53,10 +53,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user)
       if (user) {
+        setLoading(true)
         try {
           await syncProfileForUser(user)
         } catch (error) {
-          console.error("Failed to sync user profile:", error)
+          console.error("Failed to sync user profile (retrying once):", error)
+          try {
+            await new Promise((r) => setTimeout(r, 600))
+            await syncProfileForUser(user)
+          } catch (retryError) {
+            console.error("Profile sync retry failed:", retryError)
+          }
         }
       } else {
         setProfile(null)

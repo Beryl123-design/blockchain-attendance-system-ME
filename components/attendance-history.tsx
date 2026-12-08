@@ -2,7 +2,19 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { format, parseISO } from "date-fns"
-import { Calendar, Clock, Coffee, AlertCircle, RefreshCw, ShieldCheck, ExternalLink, CheckCircle2 } from "lucide-react"
+import {
+  Calendar,
+  Clock,
+  Coffee,
+  AlertCircle,
+  RefreshCw,
+  ShieldCheck,
+  ExternalLink,
+  CheckCircle2,
+  MapPin,
+  Briefcase,
+  Zap,
+} from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
@@ -85,13 +97,67 @@ export function AttendanceHistory() {
     }
   }
 
+  const getDutyBadge = (record: AttendanceRecord) => {
+    if (record.dutyMode === "emergency_callout" || record.status === "emergency") {
+      return (
+        <Badge className="bg-amber-100 text-amber-900 border-amber-200 text-[11px]">
+          <Zap className="mr-1 h-3 w-3" />
+          Emergency Call-Out
+        </Badge>
+      )
+    }
+    if (record.dutyMode === "field_work" || record.status === "field_work") {
+      return (
+        <Badge className="bg-sky-100 text-sky-900 border-sky-200 text-[11px]">
+          <Briefcase className="mr-1 h-3 w-3" />
+          Field Work
+        </Badge>
+      )
+    }
+    return (
+      <Badge variant="outline" className="text-[11px]">
+        Office
+      </Badge>
+    )
+  }
+
+  const getApprovalBadge = (record: AttendanceRecord) => {
+    if (!record.approvalStatus || record.approvalStatus === "not_required") return null
+    if (record.approvalStatus === "pending") {
+      return <Badge className="bg-amber-50 text-amber-800 border border-amber-300 text-[10px]">Pending Approval</Badge>
+    }
+    if (record.approvalStatus === "approved") {
+      return (
+        <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-300 text-[10px]">
+          Approved{record.approvedBy ? ` · ${record.approvedBy}` : ""}
+        </Badge>
+      )
+    }
+    return (
+      <Badge className="bg-red-50 text-red-700 border border-red-300 text-[10px]">
+        Rejected{record.approvedBy ? ` · ${record.approvedBy}` : ""}
+      </Badge>
+    )
+  }
+
   const getStatusBadge = (record: AttendanceRecord) => {
     if (record.checkOut || record.status === "out") {
-      return <Badge className="bg-green-100 text-green-800">Completed</Badge>
+      return (
+        <div className="flex flex-col gap-1">
+          <Badge className="bg-green-100 text-green-800 w-fit">Completed</Badge>
+          {record.clockOutMethod === "field" && (
+            <span className="text-[11px] font-medium text-sky-700">Field Clock-Out</span>
+          )}
+        </div>
+      )
     }
     switch (record.status) {
       case "in":
         return <Badge className="bg-blue-100 text-blue-800">Checked In</Badge>
+      case "field_work":
+        return <Badge className="bg-sky-100 text-sky-800">Field Work</Badge>
+      case "emergency":
+        return <Badge className="bg-amber-100 text-amber-900">Emergency Active</Badge>
       case "break":
         return <Badge className="bg-yellow-100 text-yellow-800">On Break</Badge>
       case "overtime":
@@ -103,20 +169,27 @@ export function AttendanceHistory() {
 
   const getStatusIcon = (record: AttendanceRecord) => {
     if (record.checkOut || record.status === "out") {
-      return <Clock className="mr-2 h-4 w-4 text-green-600" />
+      return <Clock className="mr-2 h-4 w-4 text-green-600 shrink-0" />
     }
     switch (record.status) {
       case "break":
-        return <Coffee className="mr-2 h-4 w-4 text-yellow-600" />
+        return <Coffee className="mr-2 h-4 w-4 text-yellow-600 shrink-0" />
       case "overtime":
-        return <AlertCircle className="mr-2 h-4 w-4 text-purple-600" />
+        return <AlertCircle className="mr-2 h-4 w-4 text-purple-600 shrink-0" />
+      case "field_work":
+        return <Briefcase className="mr-2 h-4 w-4 text-sky-600 shrink-0" />
+      case "emergency":
+        return <Zap className="mr-2 h-4 w-4 text-amber-600 shrink-0" />
       default:
-        return <Clock className="mr-2 h-4 w-4 text-blue-600" />
+        return <Clock className="mr-2 h-4 w-4 text-blue-600 shrink-0" />
     }
   }
 
   const filteredRecords = attendanceRecords.filter((record) => {
     if (filter === "all") return true
+    if (filter === "field") {
+      return record.dutyMode === "field_work" || record.dutyMode === "emergency_callout" || record.clockOutMethod === "field"
+    }
     if (filter === "today") {
       return record.date === new Date().toISOString().split("T")[0]
     }
@@ -139,11 +212,11 @@ export function AttendanceHistory() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
             <CardTitle className="text-navy">My Attendance</CardTitle>
-            <CardDescription>Track your persisted attendance history</CardDescription>
+            <CardDescription>Persisted office, field dispatch, and emergency call-out records</CardDescription>
           </div>
           <div className="flex items-center gap-2">
             <Select value={filter} onValueChange={setFilter}>
-              <SelectTrigger className="w-[150px]">
+              <SelectTrigger className="w-[170px]">
                 <SelectValue placeholder="Filter" />
               </SelectTrigger>
               <SelectContent>
@@ -151,6 +224,7 @@ export function AttendanceHistory() {
                 <SelectItem value="today">Today</SelectItem>
                 <SelectItem value="week">This Week</SelectItem>
                 <SelectItem value="month">This Month</SelectItem>
+                <SelectItem value="field">Field &amp; Call-Outs</SelectItem>
               </SelectContent>
             </Select>
             <Button variant="outline" size="icon" onClick={() => void loadRecords()} disabled={loading}>
@@ -168,10 +242,10 @@ export function AttendanceHistory() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Date</TableHead>
+                  <TableHead>Duty &amp; Location</TableHead>
                   <TableHead>Check In</TableHead>
                   <TableHead>Check Out</TableHead>
-                  <TableHead>Break Time</TableHead>
-                  <TableHead>Overtime</TableHead>
+                  <TableHead>Break / OT</TableHead>
                   <TableHead>Integrity</TableHead>
                   <TableHead>Status</TableHead>
                 </TableRow>
@@ -179,19 +253,55 @@ export function AttendanceHistory() {
               <TableBody>
                 {filteredRecords.map((record) => (
                   <TableRow key={record.id}>
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap">
                       <div className="flex items-center">
                         <Calendar className="mr-2 h-4 w-4 text-muted-foreground" />
                         {record.date}
                       </div>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="min-w-[210px]">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {getDutyBadge(record)}
+                          {getApprovalBadge(record)}
+                        </div>
+                        {(record.location || (record.latitude !== null && record.latitude !== undefined)) && (
+                          <div className="flex items-center gap-1 text-xs text-slate-600">
+                            <MapPin className="h-3 w-3 text-steel-blue shrink-0" />
+                            <span className="truncate max-w-[160px]">{record.location || "Check-In GPS"}</span>
+                            {typeof record.latitude === "number" && typeof record.longitude === "number" && (
+                              <span className="font-mono text-[10px] text-muted-foreground">
+                                ({record.latitude.toFixed(4)}, {record.longitude.toFixed(4)})
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {(record.checkOutLocation ||
+                          (typeof record.checkOutLatitude === "number" &&
+                            typeof record.checkOutLongitude === "number")) && (
+                          <div className="flex items-center gap-1 text-[11px] text-sky-700">
+                            <MapPin className="h-3 w-3 shrink-0" />
+                            <span>Out: {record.checkOutLocation || "Field"}</span>
+                            {typeof record.checkOutLatitude === "number" &&
+                              typeof record.checkOutLongitude === "number" && (
+                                <span className="font-mono text-[10px]">
+                                  ({record.checkOutLatitude.toFixed(4)}, {record.checkOutLongitude.toFixed(4)})
+                                </span>
+                              )}
+                          </div>
+                        )}
+                        {record.faultNote && (
+                          <p className="text-[11px] text-muted-foreground line-clamp-2">{record.faultNote}</p>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
                       <div className="flex items-center">
                         <Clock className="mr-2 h-4 w-4 text-green-600" />
                         {formatTime(record.checkIn)}
                       </div>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap">
                       {record.checkOut ? (
                         <div className="flex items-center">
                           <Clock className="mr-2 h-4 w-4 text-red-600" />
@@ -201,8 +311,10 @@ export function AttendanceHistory() {
                         "-"
                       )}
                     </TableCell>
-                    <TableCell>{formatDuration(record.totalBreakTime)}</TableCell>
-                    <TableCell>{formatDuration(record.overtime)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-xs">
+                      <div>Break: {formatDuration(record.totalBreakTime)}</div>
+                      <div>OT: {formatDuration(record.overtime)}</div>
+                    </TableCell>
                     <TableCell>
                       {record.blockchainHash ? (
                         <div className="flex flex-col gap-1">
@@ -213,10 +325,10 @@ export function AttendanceHistory() {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 text-xs font-mono text-emerald-700 hover:underline"
-                                title={`Sepolia Tx: ${record.txHash}`}
+                                title={`Check-In Sepolia Tx: ${record.txHash}`}
                               >
                                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                                Sepolia Tx
+                                In Tx
                                 <ExternalLink className="h-3 w-3 shrink-0" />
                               </a>
                             ) : (
@@ -238,6 +350,19 @@ export function AttendanceHistory() {
                               {verifyingId === record.id ? "Checking..." : "Verify"}
                             </Button>
                           </div>
+                          {record.checkOutTxHash && (
+                            <a
+                              href={`https://sepolia.etherscan.io/tx/${record.checkOutTxHash}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-mono text-sky-700 hover:underline"
+                              title={`Check-Out Sepolia Tx: ${record.checkOutTxHash}`}
+                            >
+                              <ShieldCheck className="h-3 w-3 shrink-0" />
+                              Out Tx ({record.clockOutMethod === "field" ? "Field" : "Office"})
+                              <ExternalLink className="h-3 w-3 shrink-0" />
+                            </a>
+                          )}
                           {verifiedMap[record.id] && (
                             <span
                               className={`inline-flex items-center gap-1 text-[11px] ${

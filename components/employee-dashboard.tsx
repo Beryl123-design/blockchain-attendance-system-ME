@@ -318,11 +318,17 @@ export function EmployeeDashboard() {
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold capitalize">
-                      {todayRecord ? todayRecord.status : "Not Clocked In"}
+                      {todayRecord
+                        ? todayRecord.status === "field_work"
+                          ? "Field Work"
+                          : todayRecord.status === "emergency"
+                            ? "Emergency Call-Out"
+                            : todayRecord.status
+                        : "Not Clocked In"}
                     </div>
                     <p className="text-xs text-muted-foreground mt-1">
                       {todayRecord
-                        ? `Clocked in at ${new Date(todayRecord.checkIn).toLocaleTimeString()}`
+                        ? `Clocked in at ${new Date(todayRecord.checkIn).toLocaleTimeString()}${todayRecord.location ? ` · ${todayRecord.location}` : ""}`
                         : "Use Time Tracking below to start your shift"}
                     </p>
                   </CardContent>

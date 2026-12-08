@@ -56,6 +56,25 @@ export interface AppUser {
   updatedAt?: string
 }
 
+export type AttendanceDutyMode = "office" | "field_work" | "emergency_callout"
+export type AttendanceApprovalStatus = "not_required" | "pending" | "approved" | "rejected"
+
+export interface SchedulePolicy {
+  workStartTime: string
+  workEndTime: string
+  lateThreshold: string
+  gracePeriod: string
+  requireEmergencyApproval: boolean
+}
+
+export const DEFAULT_SCHEDULE_POLICY: SchedulePolicy = {
+  workStartTime: "08:00",
+  workEndTime: "17:00",
+  lateThreshold: "15",
+  gracePeriod: "5",
+  requireEmergencyApproval: true,
+}
+
 export interface AttendanceRecord {
   id: string
   userId: string
@@ -65,14 +84,27 @@ export interface AttendanceRecord {
   date: string
   checkIn: string
   checkOut: string | null
-  status: "in" | "break" | "overtime" | "out" | "present" | "absent" | "late" | "leave"
+  status: "in" | "field_work" | "emergency" | "break" | "overtime" | "out" | "present" | "absent" | "late" | "leave"
+  dutyMode?: AttendanceDutyMode
   totalBreakTime: number
   overtime: number
   breakStartTime?: string | null
   overtimeStartTime?: string | null
   location?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  checkOutLocation?: string | null
+  checkOutLatitude?: number | null
+  checkOutLongitude?: number | null
+  clockOutMethod?: "office" | "field" | null
+  faultNote?: string | null
+  approvalStatus?: AttendanceApprovalStatus
+  approvedBy?: string | null
+  approvalComment?: string | null
   blockchainHash?: string | null
   txHash?: string | null
+  checkOutHash?: string | null
+  checkOutTxHash?: string | null
   verified: boolean
   createdAt?: string
   updatedAt?: string
@@ -266,44 +298,71 @@ export async function logout(): Promise<void> {
 
 // --- Users (Single Source of Truth) ---
 
+const inFlightProfileSyncs = new Map<string, Promise<AppUser>>()
+
 export async function syncCurrentUserProfile(firebaseUser: FirebaseUser): Promise<AppUser> {
   const uid = firebaseUser.uid
-  const userPath = `users/${uid}`
-  const ref = doc(db, "users", uid)
+  const existingPromise = inFlightProfileSyncs.get(uid)
+  if (existingPromise) {
+    return existingPromise
+  }
 
+  const syncPromise = (async (): Promise<AppUser> => {
+    const userPath = `users/${uid}`
+    const ref = doc(db, "users", uid)
+
+    try {
+      const existingSnap = await getDoc(ref)
+      if (existingSnap.exists()) {
+        return normalizeUserDoc(existingSnap.id, existingSnap.data())
+      }
+
+      const email = (firebaseUser.email || `${uid}@users.local`).trim().toLowerCase()
+      const isBootstrappedAdmin = email === BOOTSTRAPPED_ADMIN_EMAIL && firebaseUser.emailVerified === true
+      const defaultRole: AppUser["role"] = isBootstrappedAdmin ? "admin" : "employee"
+      const displayName = (firebaseUser.displayName || email.split("@")[0] || "Staff Member").trim().slice(0, 120) || "Staff Member"
+
+      const payload = {
+        uid,
+        email: email.slice(0, 200),
+        name: displayName,
+        role: defaultRole,
+        department: isBootstrappedAdmin ? "Administration" : "General",
+        jobTitle: isBootstrappedAdmin ? "System Administrator" : "Staff",
+        status: "Active",
+        ethereumAddress: "",
+        phoneNumber: "",
+        address: "",
+        emergencyContact: "",
+        joinDate: new Date().toISOString().split("T")[0],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }
+
+      try {
+        await setDoc(ref, payload)
+      } catch (createError) {
+        // If another tab or auth listener created the profile milliseconds earlier,
+        // re-reading the newly created doc succeeds instead of failing as an immutable-field update.
+        const raceSnap = await getDoc(ref).catch(() => null)
+        if (raceSnap && raceSnap.exists()) {
+          return normalizeUserDoc(raceSnap.id, raceSnap.data())
+        }
+        throw createError
+      }
+
+      const createdSnap = await getDoc(ref)
+      return normalizeUserDoc(uid, createdSnap.data() || payload)
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, userPath)
+    }
+  })()
+
+  inFlightProfileSyncs.set(uid, syncPromise)
   try {
-    const existingSnap = await getDoc(ref)
-    if (existingSnap.exists()) {
-      return normalizeUserDoc(existingSnap.id, existingSnap.data())
-    }
-
-    const email = (firebaseUser.email || "").toLowerCase()
-    const isBootstrappedAdmin = email === BOOTSTRAPPED_ADMIN_EMAIL && firebaseUser.emailVerified === true
-    const defaultRole: AppUser["role"] = isBootstrappedAdmin ? "admin" : "employee"
-    const displayName = (firebaseUser.displayName || email.split("@")[0] || "Staff Member").slice(0, 120)
-
-    const payload = {
-      uid,
-      email: email.slice(0, 200),
-      name: displayName,
-      role: defaultRole,
-      department: isBootstrappedAdmin ? "Administration" : "General",
-      jobTitle: isBootstrappedAdmin ? "System Administrator" : "Staff",
-      status: "Active",
-      ethereumAddress: "",
-      phoneNumber: "",
-      address: "",
-      emergencyContact: "",
-      joinDate: new Date().toISOString().split("T")[0],
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    }
-
-    await setDoc(ref, payload)
-    const createdSnap = await getDoc(ref)
-    return normalizeUserDoc(uid, createdSnap.data() || payload)
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, userPath)
+    return await syncPromise
+  } finally {
+    inFlightProfileSyncs.delete(uid)
   }
 }
 
@@ -459,17 +518,64 @@ function normalizeAttendanceDoc(id: string, data: Record<string, any>): Attendan
     checkIn: toIsoString(data.checkIn),
     checkOut: data.checkOut ? toIsoString(data.checkOut) : null,
     status: data.status || "in",
+    dutyMode: data.dutyMode || (data.status === "field_work" ? "field_work" : data.status === "emergency" ? "emergency_callout" : "office"),
     totalBreakTime: Number(data.totalBreakTime) || 0,
     overtime: Number(data.overtime) || 0,
     breakStartTime: data.breakStartTime ? toIsoString(data.breakStartTime) : null,
     overtimeStartTime: data.overtimeStartTime ? toIsoString(data.overtimeStartTime) : null,
     location: data.location || null,
+    latitude: typeof data.latitude === "number" ? data.latitude : null,
+    longitude: typeof data.longitude === "number" ? data.longitude : null,
+    checkOutLocation: data.checkOutLocation || null,
+    checkOutLatitude: typeof data.checkOutLatitude === "number" ? data.checkOutLatitude : null,
+    checkOutLongitude: typeof data.checkOutLongitude === "number" ? data.checkOutLongitude : null,
+    clockOutMethod: data.clockOutMethod === "field" || data.clockOutMethod === "office" ? data.clockOutMethod : null,
+    faultNote: data.faultNote || null,
+    approvalStatus: data.approvalStatus || "not_required",
+    approvedBy: data.approvedBy || null,
+    approvalComment: data.approvalComment || null,
     blockchainHash: data.blockchainHash || null,
     txHash: data.txHash || null,
+    checkOutHash: data.checkOutHash || null,
+    checkOutTxHash: data.checkOutTxHash || null,
     verified: Boolean(data.verified),
     createdAt: toIsoString(data.createdAt),
     updatedAt: toIsoString(data.updatedAt),
   }
+}
+
+function clampCoord(val: number | null | undefined, min: number, max: number): number | null {
+  if (typeof val !== "number" || !Number.isFinite(val)) return null
+  if (val < min || val > max) return null
+  return Math.round(val * 1_000_000) / 1_000_000
+}
+
+async function anchorHashToSepolia(recordHash: string): Promise<string | null> {
+  try {
+    const idToken = await auth.currentUser?.getIdToken()
+    if (!idToken) return null
+    const anchorRes = await fetch("/api/blockchain/anchor", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ recordHash }),
+    })
+    if (anchorRes.ok) {
+      const anchorData = await anchorRes.json()
+      if (typeof anchorData?.txHash === "string" && anchorData.txHash.startsWith("0x")) {
+        return anchorData.txHash.slice(0, 66)
+      }
+    }
+  } catch {
+    // Gracefully stay in off-chain SHA-256 mode if anchoring is unavailable
+  }
+  return null
+}
+
+export async function getSchedulePolicy(): Promise<SchedulePolicy> {
+  return getSettings<SchedulePolicy>("schedule", DEFAULT_SCHEDULE_POLICY)
 }
 
 export async function getAttendanceRecords(options?: {
@@ -522,11 +628,20 @@ export async function recordAttendance(attendanceData: {
   checkIn?: string
   checkOut?: string | null
   status?: AttendanceRecord["status"]
+  dutyMode?: AttendanceDutyMode
   totalBreakTime?: number
   overtime?: number
   breakStartTime?: string | null
   overtimeStartTime?: string | null
   location?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  checkOutLocation?: string | null
+  checkOutLatitude?: number | null
+  checkOutLongitude?: number | null
+  clockOutMethod?: "office" | "field" | null
+  faultNote?: string | null
+  approvalStatus?: AttendanceApprovalStatus
 }): Promise<{ record: AttendanceRecord }> {
   if (isExpressMode()) {
     if (attendanceData.id) {
@@ -551,10 +666,53 @@ export async function recordAttendance(attendanceData: {
     const updates: Record<string, unknown> = { updatedAt: serverTimestamp() }
     if (attendanceData.checkOut !== undefined) updates.checkOut = attendanceData.checkOut
     if (attendanceData.status !== undefined) updates.status = attendanceData.status
-    if (attendanceData.totalBreakTime !== undefined) updates.totalBreakTime = Math.max(0, Math.min(86400, Number(attendanceData.totalBreakTime) || 0))
-    if (attendanceData.overtime !== undefined) updates.overtime = Math.max(0, Math.min(86400, Number(attendanceData.overtime) || 0))
+    if (attendanceData.totalBreakTime !== undefined)
+      updates.totalBreakTime = Math.max(0, Math.min(86400, Number(attendanceData.totalBreakTime) || 0))
+    if (attendanceData.overtime !== undefined)
+      updates.overtime = Math.max(0, Math.min(86400, Number(attendanceData.overtime) || 0))
     if (attendanceData.breakStartTime !== undefined) updates.breakStartTime = attendanceData.breakStartTime
     if (attendanceData.overtimeStartTime !== undefined) updates.overtimeStartTime = attendanceData.overtimeStartTime
+    if (attendanceData.location !== undefined) {
+      updates.location = attendanceData.location ? attendanceData.location.slice(0, 120) : null
+    }
+    if (attendanceData.latitude !== undefined) updates.latitude = clampCoord(attendanceData.latitude, -90, 90)
+    if (attendanceData.longitude !== undefined) updates.longitude = clampCoord(attendanceData.longitude, -180, 180)
+    if (attendanceData.checkOutLocation !== undefined) {
+      updates.checkOutLocation = attendanceData.checkOutLocation ? attendanceData.checkOutLocation.slice(0, 120) : null
+    }
+    if (attendanceData.checkOutLatitude !== undefined) {
+      updates.checkOutLatitude = clampCoord(attendanceData.checkOutLatitude, -90, 90)
+    }
+    if (attendanceData.checkOutLongitude !== undefined) {
+      updates.checkOutLongitude = clampCoord(attendanceData.checkOutLongitude, -180, 180)
+    }
+    if (attendanceData.clockOutMethod !== undefined) {
+      updates.clockOutMethod =
+        attendanceData.clockOutMethod === "field" || attendanceData.clockOutMethod === "office"
+          ? attendanceData.clockOutMethod
+          : null
+    }
+    if (attendanceData.faultNote !== undefined) {
+      updates.faultNote = attendanceData.faultNote ? attendanceData.faultNote.slice(0, 300) : null
+    }
+
+    // Anchor check-out (including field coordinates) on Ethereum Sepolia when closing a shift
+    if (attendanceData.checkOut) {
+      const checkOutHash = await computeRecordHash({
+        recordId: attendanceData.id,
+        userId: uid,
+        checkOut: attendanceData.checkOut,
+        clockOutMethod: updates.clockOutMethod || "office",
+        checkOutLocation: updates.checkOutLocation || null,
+        checkOutLatitude: updates.checkOutLatitude ?? null,
+        checkOutLongitude: updates.checkOutLongitude ?? null,
+        totalBreakTime: updates.totalBreakTime ?? 0,
+        overtime: updates.overtime ?? 0,
+      })
+      const checkOutTxHash = await anchorHashToSepolia(checkOutHash)
+      updates.checkOutHash = checkOutHash
+      updates.checkOutTxHash = checkOutTxHash
+    }
 
     try {
       const ref = doc(db, "attendance", attendanceData.id)
@@ -571,37 +729,34 @@ export async function recordAttendance(attendanceData: {
   const checkInIso = attendanceData.checkIn || new Date().toISOString()
   const dateStr = attendanceData.date || checkInIso.split("T")[0]
   const targetUserId = attendanceData.userId || uid
+  const dutyMode: AttendanceDutyMode =
+    attendanceData.dutyMode ||
+    (attendanceData.status === "field_work"
+      ? "field_work"
+      : attendanceData.status === "emergency"
+        ? "emergency_callout"
+        : "office")
+  const status: AttendanceRecord["status"] =
+    attendanceData.status ||
+    (dutyMode === "field_work" ? "field_work" : dutyMode === "emergency_callout" ? "emergency" : "in")
+  const cleanLocation = attendanceData.location ? attendanceData.location.slice(0, 120) : null
+  const cleanLat = clampCoord(attendanceData.latitude, -90, 90)
+  const cleanLng = clampCoord(attendanceData.longitude, -180, 180)
+  const cleanFaultNote = attendanceData.faultNote ? attendanceData.faultNote.slice(0, 300) : null
+  const approvalStatus: AttendanceApprovalStatus =
+    attendanceData.approvalStatus === "pending" && dutyMode === "emergency_callout" ? "pending" : "not_required"
+
   const integrityHash = await computeRecordHash({
     userId: targetUserId,
     date: dateStr,
     checkIn: checkInIso,
-    status: attendanceData.status || "in",
-    location: attendanceData.location || null,
+    dutyMode,
+    location: cleanLocation,
+    latitude: cleanLat,
+    longitude: cleanLng,
   })
 
-  // Anchor the SHA-256 hash on Ethereum Sepolia via server route if configured
-  let txHash: string | null = null
-  try {
-    const idToken = await auth.currentUser?.getIdToken()
-    if (idToken) {
-      const anchorRes = await fetch("/api/blockchain/anchor", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({ recordHash: integrityHash }),
-      })
-      if (anchorRes.ok) {
-        const anchorData = await anchorRes.json()
-        if (typeof anchorData?.txHash === "string" && anchorData.txHash.startsWith("0x")) {
-          txHash = anchorData.txHash.slice(0, 66)
-        }
-      }
-    }
-  } catch {
-    // Gracefully stay in off-chain SHA-256 mode if blockchain anchoring is unavailable
-  }
+  const txHash = await anchorHashToSepolia(integrityHash)
 
   const payload = {
     userId: targetUserId,
@@ -611,14 +766,27 @@ export async function recordAttendance(attendanceData: {
     date: dateStr,
     checkIn: checkInIso,
     checkOut: attendanceData.checkOut ?? null,
-    status: attendanceData.status || "in",
+    status,
+    dutyMode,
     totalBreakTime: Math.max(0, Math.min(86400, Number(attendanceData.totalBreakTime) || 0)),
     overtime: Math.max(0, Math.min(86400, Number(attendanceData.overtime) || 0)),
     breakStartTime: attendanceData.breakStartTime ?? null,
     overtimeStartTime: attendanceData.overtimeStartTime ?? null,
-    location: attendanceData.location ? attendanceData.location.slice(0, 120) : null,
+    location: cleanLocation,
+    latitude: cleanLat,
+    longitude: cleanLng,
+    checkOutLocation: null,
+    checkOutLatitude: null,
+    checkOutLongitude: null,
+    clockOutMethod: null,
+    faultNote: cleanFaultNote,
+    approvalStatus,
+    approvedBy: null,
+    approvalComment: null,
     blockchainHash: integrityHash,
     txHash,
+    checkOutHash: null,
+    checkOutTxHash: null,
     verified: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -629,6 +797,39 @@ export async function recordAttendance(attendanceData: {
     return { record: normalizeAttendanceDoc(recordId, { ...payload, createdAt: checkInIso, updatedAt: checkInIso }) }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+export async function reviewEmergencyCallout(
+  recordId: string,
+  decision: "approved" | "rejected",
+  comment: string,
+  reviewerName: string,
+): Promise<{ record: AttendanceRecord }> {
+  if (isExpressMode()) {
+    const res = await expressFetch<{ record: any }>(`attendance/${encodeURIComponent(recordId)}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        approvalStatus: decision,
+        approvalComment: comment.slice(0, 300),
+      }),
+    })
+    return { record: normalizeAttendanceDoc(String(res.record.id), res.record) }
+  }
+
+  const path = `attendance/${recordId}`
+  try {
+    const ref = doc(db, "attendance", recordId)
+    await updateDoc(ref, {
+      approvalStatus: decision,
+      approvedBy: (reviewerName || "Supervisor").slice(0, 120),
+      approvalComment: comment.trim() ? comment.trim().slice(0, 300) : null,
+      updatedAt: serverTimestamp(),
+    })
+    const snap = await getDoc(ref)
+    return { record: normalizeAttendanceDoc(recordId, snap.data() || {}) }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path)
   }
 }
 
@@ -1256,6 +1457,7 @@ export async function verifyAttendanceRecord(recordId: string): Promise<{
   hash: string | null
   txHash?: string | null
   anchoredOnChain?: boolean
+  anchoredAt?: string | null
   explorerUrl?: string | null
   timestamp: string
 }> {
@@ -1270,37 +1472,68 @@ export async function verifyAttendanceRecord(recordId: string): Promise<{
   try {
     const snap = await getDoc(doc(db, "attendance", recordId))
     if (!snap.exists()) {
-      return { verified: false, hash: null, txHash: null, anchoredOnChain: false, explorerUrl: null, timestamp: new Date().toISOString() }
+      return {
+        verified: false,
+        hash: null,
+        txHash: null,
+        anchoredOnChain: false,
+        anchoredAt: null,
+        explorerUrl: null,
+        timestamp: new Date().toISOString(),
+      }
     }
     const data = snap.data()
-    const expectedHash = await computeRecordHash({
+    const canonicalHash = await computeRecordHash({
+      userId: data.userId,
+      date: data.date,
+      checkIn: data.checkIn,
+      dutyMode: data.dutyMode || "office",
+      location: data.location || null,
+      latitude: typeof data.latitude === "number" ? data.latitude : null,
+      longitude: typeof data.longitude === "number" ? data.longitude : null,
+    })
+    const legacyHashIn = await computeRecordHash({
+      userId: data.userId,
+      date: data.date,
+      checkIn: data.checkIn,
+      status: "in",
+      location: data.location || null,
+    })
+    const legacyHashStatus = await computeRecordHash({
       userId: data.userId,
       date: data.date,
       checkIn: data.checkIn,
       status: data.status,
       location: data.location || null,
     })
-    const hashMatches = Boolean(data.blockchainHash && data.blockchainHash === expectedHash)
+    const hashMatches = Boolean(
+      data.blockchainHash &&
+        (data.blockchainHash === canonicalHash ||
+          data.blockchainHash === legacyHashIn ||
+          data.blockchainHash === legacyHashStatus),
+    )
 
     let anchoredOnChain = false
+    let anchoredAt: string | null = null
     let checkedOnChain = false
     let explorerUrl: string | null = null
 
     try {
       const idToken = await auth.currentUser?.getIdToken()
-      if (idToken) {
+      if (idToken && data.blockchainHash) {
         const res = await fetch("/api/blockchain/verify", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${idToken}`,
           },
-          body: JSON.stringify({ recordHash: expectedHash, txHash: data.txHash || null }),
+          body: JSON.stringify({ recordHash: data.blockchainHash, txHash: data.txHash || null }),
         })
         if (res.ok) {
           const onChain = await res.json()
           checkedOnChain = Boolean(onChain.checkedOnChain)
           anchoredOnChain = Boolean(onChain.anchoredOnChain)
+          anchoredAt = onChain.anchoredAt || null
           explorerUrl = onChain.explorerUrl || null
         }
       }
@@ -1309,10 +1542,11 @@ export async function verifyAttendanceRecord(recordId: string): Promise<{
     }
 
     return {
-      verified: checkedOnChain ? hashMatches && anchoredOnChain : hashMatches,
+      verified: checkedOnChain && data.txHash ? hashMatches && anchoredOnChain : hashMatches,
       hash: data.blockchainHash || null,
       txHash: data.txHash || null,
       anchoredOnChain,
+      anchoredAt,
       explorerUrl,
       timestamp: toIsoString(data.createdAt),
     }

@@ -138,6 +138,19 @@ export default function SignInForm() {
     }
   }
 
+  if (!authReady || loading || profile) {
+    return (
+      <Card className="w-full max-w-md shadow-lg border-steel-blue">
+        <CardContent className="py-12 flex flex-col items-center justify-center gap-3">
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-steel-blue border-t-transparent" />
+          <p className="text-sm font-medium text-navy">
+            {profile ? "Opening your dashboard..." : "Restoring your session..."}
+          </p>
+        </CardContent>
+      </Card>
+    )
+  }
+
   return (
     <Card className="w-full max-w-md shadow-lg border-steel-blue">
       <CardHeader className="space-y-1 text-center">

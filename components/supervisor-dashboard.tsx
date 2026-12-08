@@ -24,14 +24,18 @@ import {
   RefreshCw,
   Eye,
   Save,
+  Zap,
+  MapPin,
 } from "lucide-react"
 import { TimeTracking } from "@/components/time-tracking"
 import { AttendanceHistory } from "@/components/attendance-history"
 import { LeaveManagement } from "@/components/leave-management"
+import { EmergencyApprovals } from "@/components/emergency-approvals"
 import { AttendanceReport } from "@/components/attendance-report"
 import { UserProfile } from "@/components/user-profile"
 import { ReportIssueForm } from "@/components/report-issue-form"
 import { NotificationsPanel } from "@/components/notifications-panel"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useAuth } from "@/components/auth-provider"
 import {
   getUsers,
@@ -63,6 +67,7 @@ export function SupervisorDashboard() {
   const [activeTab, setActiveTab] = useState("dashboard")
   const [teamMembers, setTeamMembers] = useState<AppUser[]>([])
   const [todayTeamAttendance, setTodayTeamAttendance] = useState<AttendanceRecord[]>([])
+  const [pendingCalloutsCount, setPendingCalloutsCount] = useState(0)
   const [recentActivities, setRecentActivities] = useState<AuditLogRecord[]>([])
   const [settings, setSettings] = useState<SupervisorSettings>(DEFAULT_SUPERVISOR_SETTINGS)
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -74,9 +79,10 @@ export function SupervisorDashboard() {
     if (!profile) return
     setIsRefreshing(true)
     try {
-      const [allUsers, attRes, logs, savedSettings] = await Promise.all([
+      const [allUsers, attRes, allAttRes, logs, savedSettings] = await Promise.all([
         getUsers(profile),
         getAttendanceRecords({ allUsers: true, date: today }),
+        getAttendanceRecords({ allUsers: true }),
         getAuditLogs({ allUsers: true, max: 15 }),
         getSettings<SupervisorSettings>(`user_${profile.uid}`, DEFAULT_SUPERVISOR_SETTINGS),
       ])
@@ -87,6 +93,14 @@ export function SupervisorDashboard() {
         : []
       setTeamMembers(sameDept.length > 0 ? sameDept : otherUsers)
       setTodayTeamAttendance(attRes.records)
+      setPendingCalloutsCount(
+        allAttRes.records.filter(
+          (r) =>
+            (r.dutyMode === "emergency_callout" || r.status === "emergency") &&
+            r.approvalStatus === "pending" &&
+            (!profile.department || r.department.toLowerCase() === profile.department.toLowerCase()),
+        ).length,
+      )
       setRecentActivities(logs)
       setSettings(savedSettings)
     } catch (error) {
@@ -168,6 +182,7 @@ export function SupervisorDashboard() {
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "time-tracking", label: "Time Tracking", icon: Clock },
     { id: "team", label: "My Team", icon: Users },
+    { id: "callouts", label: pendingCalloutsCount > 0 ? `Emergency Approvals (${pendingCalloutsCount})` : "Emergency Approvals", icon: Zap },
     { id: "history", label: "Attendance History", icon: History },
     { id: "leave", label: "Leave Approvals", icon: Calendar },
     { id: "reports", label: "Reports", icon: FileText },
@@ -267,6 +282,22 @@ export function SupervisorDashboard() {
         <main className="flex-1 p-6 space-y-6">
           {activeTab === "dashboard" && (
             <>
+              {pendingCalloutsCount > 0 && (
+                <Alert className="border-amber-200 bg-amber-50">
+                  <Zap className="h-4 w-4 text-amber-600" />
+                  <AlertDescription className="flex items-center justify-between text-amber-900">
+                    <span>
+                      {pendingCalloutsCount === 1
+                        ? "1 emergency call-out shift is awaiting supervisor approval."
+                        : `${pendingCalloutsCount} emergency call-out shifts are awaiting supervisor approval.`}
+                    </span>
+                    <Button variant="outline" size="sm" onClick={() => setActiveTab("callouts")}>
+                      Review Call-Outs
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <Card>
                   <CardHeader className="pb-2">
@@ -372,7 +403,38 @@ export function SupervisorDashboard() {
                             <TableCell>{member.department}</TableCell>
                             <TableCell>
                               {rec ? (
-                                <Badge className="bg-green-100 text-green-800 capitalize">{rec.status}</Badge>
+                                <div className="space-y-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <Badge
+                                      className={
+                                        rec.status === "field_work" || rec.dutyMode === "field_work"
+                                          ? "bg-sky-100 text-sky-900"
+                                          : rec.status === "emergency" || rec.dutyMode === "emergency_callout"
+                                            ? "bg-amber-100 text-amber-900"
+                                            : "bg-green-100 text-green-800"
+                                      }
+                                    >
+                                      {rec.status === "field_work"
+                                        ? "Field Work"
+                                        : rec.status === "emergency"
+                                          ? "Emergency Call-Out"
+                                          : rec.status === "out" && rec.clockOutMethod === "field"
+                                            ? "Field Clock-Out"
+                                            : rec.status}
+                                    </Badge>
+                                  </div>
+                                  {(rec.location || typeof rec.latitude === "number") && (
+                                    <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                                      <MapPin className="h-3 w-3 text-steel-blue shrink-0" />
+                                      <span>{rec.location || "Field"}</span>
+                                      {typeof rec.latitude === "number" && typeof rec.longitude === "number" && (
+                                        <span className="font-mono">
+                                          ({rec.latitude.toFixed(4)}, {rec.longitude.toFixed(4)})
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
                               ) : (
                                 <Badge variant="outline">Not Clocked In</Badge>
                               )}
@@ -393,6 +455,9 @@ export function SupervisorDashboard() {
             </Card>
           )}
 
+          {activeTab === "callouts" && (
+            <EmergencyApprovals departmentFilter={userDepartment} onReviewed={() => void loadData()} />
+          )}
           {activeTab === "time-tracking" && <TimeTracking employeeRole="supervisor" />}
           {activeTab === "history" && <AttendanceHistory />}
           {activeTab === "leave" && <LeaveManagement userRole="supervisor" department={userDepartment} />}

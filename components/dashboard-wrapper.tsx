@@ -19,13 +19,13 @@ const ROLES: { value: AppUser["role"]; label: string }[] = [
 
 export default function DashboardWrapper() {
   const router = useRouter()
-  const { authReady, loading, profile, activeRole, setPreviewRole } = useAuth()
+  const { authReady, loading, firebaseUser, profile, activeRole, setPreviewRole } = useAuth()
 
   useEffect(() => {
-    if (authReady && !loading && !profile) {
+    if (authReady && !loading && !firebaseUser && !profile) {
       router.replace("/")
     }
-  }, [authReady, loading, profile, router])
+  }, [authReady, loading, firebaseUser, profile, router])
 
   if (!authReady || loading || !profile || !activeRole) {
     return (
