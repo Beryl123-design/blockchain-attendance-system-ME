@@ -44,6 +44,8 @@ import { IssuesList } from "@/components/issues-list"
 import { AttendanceChart } from "@/components/attendance-chart"
 import { AnalyticsDashboard } from "@/components/analytics-dashboard"
 import { UserProfile } from "@/components/user-profile"
+import { TimeTracking } from "@/components/time-tracking"
+import { AttendanceHistory } from "@/components/attendance-history"
 import { NotificationsPanel } from "@/components/notifications-panel"
 import { BlockchainLedgerCard } from "@/components/blockchain-ledger-card"
 import { useAuth } from "@/components/auth-provider"
@@ -478,7 +480,13 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
           {activeTab === "add-user" && <AddUserForm />}
           {activeTab === "bulletins" && <ManageBulletins />}
           {activeTab === "issues" && <IssuesList />}
-          {activeTab === "profile" && <UserProfile />}
+          {activeTab === "profile" && (
+            <div className="space-y-6">
+              <TimeTracking employeeRole="admin" onAttendanceChange={loadDashboardData} />
+              <UserProfile />
+              <AttendanceHistory />
+            </div>
+          )}
 
           {activeTab === "settings" && (
             <div className="space-y-6 max-w-4xl">

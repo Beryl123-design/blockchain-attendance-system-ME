@@ -7,24 +7,20 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/componen
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { getBulletins } from "@/lib/api-client"
+import { DEFAULT_SECURITY_TIPS } from "@/lib/default-security-tips"
 
 interface CybersecurityAwarenessProps {
   className?: string
 }
 
-const defaultTips = [
-  "Always lock your computer when you step away from your desk.",
-  "Use strong, unique passwords and verified sign-in for your accounts.",
-  "Be cautious of suspicious emails and verify sender addresses before clicking links.",
-  "Report any suspicious attendance or account activities to IT security immediately.",
-]
+const fallbackTips = DEFAULT_SECURITY_TIPS.map((t) => `${t.title}: ${t.content}`)
 
 export function CybersecurityAwareness({ className }: CybersecurityAwarenessProps) {
   const [isVisible, setIsVisible] = useState(false)
   const [isMinimized, setIsMinimized] = useState(false)
   const [currentTipIndex, setCurrentTipIndex] = useState(0)
   const [isDismissed, setIsDismissed] = useState(false)
-  const [tips, setTips] = useState<string[]>(defaultTips)
+  const [tips, setTips] = useState<string[]>(fallbackTips)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {

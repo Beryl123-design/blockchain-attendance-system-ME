@@ -1228,6 +1228,31 @@ export async function createBulletin(bulletinData: {
   }
 }
 
+export async function updateBulletin(
+  id: string,
+  updates: { title: string; content: string; priority?: "low" | "medium" | "high" },
+): Promise<void> {
+  if (isExpressMode()) {
+    await expressFetch(`bulletins/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(updates),
+    })
+    return
+  }
+
+  const path = `bulletins/${id}`
+  try {
+    await updateDoc(doc(db, "bulletins", id), {
+      title: updates.title.trim().slice(0, 150),
+      content: updates.content.trim().slice(0, 2000),
+      ...(updates.priority ? { priority: updates.priority } : {}),
+      updatedAt: serverTimestamp(),
+    })
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path)
+  }
+}
+
 export async function deleteBulletin(id: string): Promise<void> {
   if (isExpressMode()) {
     await expressFetch(`bulletins/${encodeURIComponent(id)}`, { method: "DELETE" })
