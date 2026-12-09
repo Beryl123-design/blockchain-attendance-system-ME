@@ -14,7 +14,7 @@ import {
   type Timestamp,
 } from "firebase/firestore"
 import type { User as FirebaseUser } from "firebase/auth"
-import { db, auth, OperationType, handleFirestoreError } from "@/lib/firebase"
+import { getFirebaseDb, getFirebaseAuth, OperationType, handleFirestoreError } from "@/lib/firebase"
 
 // Transport mode: "express" routes to /api/express/* -> Express + Prisma; default is live Firestore
 const API_MODE = process.env.NEXT_PUBLIC_API_MODE === "express" ? "express" : "firestore"
@@ -313,7 +313,7 @@ export async function syncCurrentUserProfile(firebaseUser: FirebaseUser): Promis
 
   const syncPromise = (async (): Promise<AppUser> => {
     const userPath = `users/${uid}`
-    const ref = doc(db, "users", uid)
+    const ref = doc(getFirebaseDb(), "users", uid)
 
     try {
       const existingSnap = await getDoc(ref)
@@ -376,15 +376,15 @@ export async function getUsers(currentUser?: AppUser | null): Promise<AppUser[]>
     return (res.users || []).map((u) => normalizeUserDoc(String(u.id), u))
   }
 
-  const uid = auth.currentUser?.uid
+  const uid = getFirebaseAuth().currentUser?.uid
   if (!uid) return []
 
   const path = "users"
   try {
     const isPrivileged = currentUser ? ["admin", "hr", "supervisor"].includes(currentUser.role) : false
     const q = isPrivileged
-      ? query(collection(db, path), orderBy("createdAt", "desc"), limit(100))
-      : query(collection(db, path), where("uid", "==", uid), limit(1))
+      ? query(collection(getFirebaseDb(), path), orderBy("createdAt", "desc"), limit(100))
+      : query(collection(getFirebaseDb(), path), where("uid", "==", uid), limit(1))
     const snap = await getDocs(q)
     return snap.docs.map((d) => normalizeUserDoc(d.id, d.data()))
   } catch (error) {
@@ -399,7 +399,7 @@ export async function getUserById(userId: string): Promise<AppUser | null> {
   }
   const path = `users/${userId}`
   try {
-    const snap = await getDoc(doc(db, "users", userId))
+    const snap = await getDoc(doc(getFirebaseDb(), "users", userId))
     if (!snap.exists()) return null
     return normalizeUserDoc(snap.id, snap.data())
   } catch (error) {
@@ -448,7 +448,7 @@ export async function createUser(userData: {
   }
 
   try {
-    await setDoc(doc(db, "users", newUid), payload)
+    await setDoc(doc(getFirebaseDb(), "users", newUid), payload)
     return normalizeUserDoc(newUid, { ...payload, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path)
@@ -486,7 +486,7 @@ export async function updateUser(
   if (updates.ethereumAddress !== undefined) cleanUpdates.ethereumAddress = updates.ethereumAddress.trim().slice(0, 100)
 
   try {
-    const ref = doc(db, "users", userId)
+    const ref = doc(getFirebaseDb(), "users", userId)
     await updateDoc(ref, cleanUpdates)
     const snap = await getDoc(ref)
     return normalizeUserDoc(userId, snap.data() || cleanUpdates)
@@ -503,7 +503,7 @@ export async function deleteUser(userId: string): Promise<void> {
 
   const path = `users/${userId}`
   try {
-    await deleteDoc(doc(db, "users", userId))
+    await deleteDoc(doc(getFirebaseDb(), "users", userId))
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path)
   }
@@ -581,7 +581,7 @@ function normalizeIsoTimestamp(value: string | null | undefined, fallback?: stri
 
 async function anchorHashToSepolia(recordHash: string): Promise<string | null> {
   try {
-    const idToken = await auth.currentUser?.getIdToken()
+    const idToken = await getFirebaseAuth().currentUser?.getIdToken()
     if (!idToken) return null
     const anchorRes = await fetch("/api/blockchain/anchor", {
       method: "POST",
@@ -621,7 +621,7 @@ export async function getAttendanceRecords(options?: {
     return { records: (res.records || []).map((r) => normalizeAttendanceDoc(String(r.id), r)) }
   }
 
-  const uid = auth.currentUser?.uid
+  const uid = getFirebaseAuth().currentUser?.uid
   if (!uid) return { records: [] }
 
   const path = "attendance"
@@ -637,7 +637,7 @@ export async function getAttendanceRecords(options?: {
     }
     constraints.push(limit(100))
 
-    const snap = await getDocs(query(collection(db, path), ...constraints))
+    const snap = await getDocs(query(collection(getFirebaseDb(), path), ...constraints))
     const records = snap.docs
       .map((d) => normalizeAttendanceDoc(d.id, d.data()))
       .sort((a, b) => new Date(b.checkIn).getTime() - new Date(a.checkIn).getTime())
@@ -687,7 +687,7 @@ export async function recordAttendance(attendanceData: {
     return { record: normalizeAttendanceDoc(String(res.record.id), res.record) }
   }
 
-  const uid = auth.currentUser?.uid
+  const uid = getFirebaseAuth().currentUser?.uid
   if (!uid) throw new Error("You must be signed in to record attendance.")
 
   if (attendanceData.id) {
@@ -768,7 +768,7 @@ export async function recordAttendance(attendanceData: {
     }
 
     try {
-      const ref = doc(db, "attendance", attendanceData.id)
+      const ref = doc(getFirebaseDb(), "attendance", attendanceData.id)
       await updateDoc(ref, updates)
       const snap = await getDoc(ref)
       return { record: normalizeAttendanceDoc(attendanceData.id, snap.data() || updates) }
@@ -818,8 +818,8 @@ export async function recordAttendance(attendanceData: {
 
   const payload = {
     userId: targetUserId,
-    userName: (attendanceData.userName || auth.currentUser?.displayName || "Employee").slice(0, 120),
-    userEmail: (attendanceData.userEmail || auth.currentUser?.email || "").slice(0, 200),
+    userName: (attendanceData.userName || getFirebaseAuth().currentUser?.displayName || "Employee").slice(0, 120),
+    userEmail: (attendanceData.userEmail || getFirebaseAuth().currentUser?.email || "").slice(0, 200),
     department: (attendanceData.department || "General").slice(0, 80),
     date: dateStr,
     checkIn: checkInIso,
@@ -851,7 +851,7 @@ export async function recordAttendance(attendanceData: {
   }
 
   try {
-    await setDoc(doc(db, "attendance", recordId), payload)
+    await setDoc(doc(getFirebaseDb(), "attendance", recordId), payload)
     return { record: normalizeAttendanceDoc(recordId, { ...payload, createdAt: checkInIso, updatedAt: checkInIso }) }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path)
@@ -877,7 +877,7 @@ export async function reviewAttendanceApproval(
 
   const path = `attendance/${recordId}`
   try {
-    const ref = doc(db, "attendance", recordId)
+    const ref = doc(getFirebaseDb(), "attendance", recordId)
     await updateDoc(ref, {
       approvalStatus: decision,
       approvedBy: (reviewerName || "Supervisor").slice(0, 120),
@@ -929,7 +929,7 @@ export async function getLeaveApplications(options?: {
     return { applications: (res.applications || []).map((a) => normalizeLeaveDoc(String(a.id), a)) }
   }
 
-  const uid = auth.currentUser?.uid
+  const uid = getFirebaseAuth().currentUser?.uid
   if (!uid) return { applications: [] }
 
   const path = "leaveRequests"
@@ -943,7 +943,7 @@ export async function getLeaveApplications(options?: {
     }
     constraints.push(limit(100))
 
-    const snap = await getDocs(query(collection(db, path), ...constraints))
+    const snap = await getDocs(query(collection(getFirebaseDb(), path), ...constraints))
     const applications = snap.docs
       .map((d) => normalizeLeaveDoc(d.id, d.data()))
       .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
@@ -971,14 +971,14 @@ export async function createLeaveApplication(leaveData: {
     return { application: normalizeLeaveDoc(String(res.application.id), res.application) }
   }
 
-  const uid = auth.currentUser?.uid
+  const uid = getFirebaseAuth().currentUser?.uid
   if (!uid) throw new Error("You must be signed in to submit a leave request.")
 
   const leaveId = makeSafeId("lv")
   const path = `leaveRequests/${leaveId}`
   const payload = {
     userId: uid,
-    userName: (leaveData.userName || auth.currentUser?.displayName || "Employee").slice(0, 120),
+    userName: (leaveData.userName || getFirebaseAuth().currentUser?.displayName || "Employee").slice(0, 120),
     department: (leaveData.department || "General").slice(0, 80),
     leaveType: leaveData.leaveType.trim().slice(0, 60),
     startDate: leaveData.startDate.slice(0, 10),
@@ -993,7 +993,7 @@ export async function createLeaveApplication(leaveData: {
   }
 
   try {
-    await setDoc(doc(db, "leaveRequests", leaveId), payload)
+    await setDoc(doc(getFirebaseDb(), "leaveRequests", leaveId), payload)
     const nowIso = new Date().toISOString()
     return { application: normalizeLeaveDoc(leaveId, { ...payload, createdAt: nowIso, updatedAt: nowIso }) }
   } catch (error) {
@@ -1017,11 +1017,11 @@ export async function updateLeaveApplication(
 
   const path = `leaveRequests/${id}`
   try {
-    const ref = doc(db, "leaveRequests", id)
+    const ref = doc(getFirebaseDb(), "leaveRequests", id)
     await updateDoc(ref, {
       status,
       reviewComment: (reviewComment || "").slice(0, 500),
-      reviewedBy: (reviewedBy || auth.currentUser?.displayName || "Reviewer").slice(0, 120),
+      reviewedBy: (reviewedBy || getFirebaseAuth().currentUser?.displayName || "Reviewer").slice(0, 120),
       updatedAt: serverTimestamp(),
     })
     const snap = await getDoc(ref)
@@ -1060,14 +1060,14 @@ export async function getIssues(options?: { allUsers?: boolean }): Promise<{ iss
     return { issues: (res.issues || []).map((i) => normalizeIssueDoc(String(i.id), i)) }
   }
 
-  const uid = auth.currentUser?.uid
+  const uid = getFirebaseAuth().currentUser?.uid
   if (!uid) return { issues: [] }
 
   const path = "issues"
   try {
     const q = options?.allUsers
-      ? query(collection(db, path), limit(100))
-      : query(collection(db, path), where("reporterId", "==", uid), limit(100))
+      ? query(collection(getFirebaseDb(), path), limit(100))
+      : query(collection(getFirebaseDb(), path), where("reporterId", "==", uid), limit(100))
     const snap = await getDocs(q)
     const issues = snap.docs
       .map((d) => normalizeIssueDoc(d.id, d.data()))
@@ -1094,14 +1094,14 @@ export async function createIssue(issueData: {
     return { issue: normalizeIssueDoc(String(res.issue.id), res.issue) }
   }
 
-  const uid = auth.currentUser?.uid
+  const uid = getFirebaseAuth().currentUser?.uid
   if (!uid) throw new Error("You must be signed in to report an issue.")
 
   const issueId = makeSafeId("iss")
   const path = `issues/${issueId}`
   const payload = {
     reporterId: uid,
-    reporterName: (issueData.reporterName || auth.currentUser?.displayName || "Employee").slice(0, 120),
+    reporterName: (issueData.reporterName || getFirebaseAuth().currentUser?.displayName || "Employee").slice(0, 120),
     department: (issueData.department || "General").slice(0, 80),
     issueType: issueData.issueType.trim().slice(0, 80),
     title: (issueData.title || issueData.issueType).trim().slice(0, 150),
@@ -1114,7 +1114,7 @@ export async function createIssue(issueData: {
   }
 
   try {
-    await setDoc(doc(db, "issues", issueId), payload)
+    await setDoc(doc(getFirebaseDb(), "issues", issueId), payload)
     const nowIso = new Date().toISOString()
     return { issue: normalizeIssueDoc(issueId, { ...payload, createdAt: nowIso, updatedAt: nowIso }) }
   } catch (error) {
@@ -1141,7 +1141,7 @@ export async function updateIssue(
   if (updates.priority) payload.priority = updates.priority
 
   try {
-    const ref = doc(db, "issues", id)
+    const ref = doc(getFirebaseDb(), "issues", id)
     await updateDoc(ref, payload)
     const snap = await getDoc(ref)
     return { issue: normalizeIssueDoc(id, snap.data() || payload) }
@@ -1171,12 +1171,12 @@ export async function getBulletins(): Promise<{ bulletins: BulletinRecord[] }> {
     return { bulletins: (res.bulletins || []).map((b) => normalizeBulletinDoc(String(b.id), b)) }
   }
 
-  if (!auth.currentUser) return { bulletins: [] }
+  if (!getFirebaseAuth().currentUser) return { bulletins: [] }
   const path = "bulletins"
   try {
     const snap = await getDocs(
       query(
-        collection(db, path),
+        collection(getFirebaseDb(), path),
         where("priority", "in", ["low", "medium", "high"]),
         limit(50),
       ),
@@ -1204,7 +1204,7 @@ export async function createBulletin(bulletinData: {
     return { bulletin: normalizeBulletinDoc(String(res.bulletin.id), res.bulletin) }
   }
 
-  const uid = auth.currentUser?.uid
+  const uid = getFirebaseAuth().currentUser?.uid
   if (!uid) throw new Error("You must be signed in to create a bulletin.")
 
   const bulletinId = makeSafeId("blt")
@@ -1214,13 +1214,13 @@ export async function createBulletin(bulletinData: {
     content: bulletinData.content.trim().slice(0, 2000),
     priority: bulletinData.priority || "medium",
     authorId: uid,
-    authorName: (bulletinData.authorName || auth.currentUser?.displayName || "Admin").slice(0, 120),
+    authorName: (bulletinData.authorName || getFirebaseAuth().currentUser?.displayName || "Admin").slice(0, 120),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   }
 
   try {
-    await setDoc(doc(db, "bulletins", bulletinId), payload)
+    await setDoc(doc(getFirebaseDb(), "bulletins", bulletinId), payload)
     const nowIso = new Date().toISOString()
     return { bulletin: normalizeBulletinDoc(bulletinId, { ...payload, createdAt: nowIso, updatedAt: nowIso }) }
   } catch (error) {
@@ -1242,7 +1242,7 @@ export async function updateBulletin(
 
   const path = `bulletins/${id}`
   try {
-    await updateDoc(doc(db, "bulletins", id), {
+    await updateDoc(doc(getFirebaseDb(), "bulletins", id), {
       title: updates.title.trim().slice(0, 150),
       content: updates.content.trim().slice(0, 2000),
       ...(updates.priority ? { priority: updates.priority } : {}),
@@ -1261,7 +1261,7 @@ export async function deleteBulletin(id: string): Promise<void> {
 
   const path = `bulletins/${id}`
   try {
-    await deleteDoc(doc(db, "bulletins", id))
+    await deleteDoc(doc(getFirebaseDb(), "bulletins", id))
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path)
   }
@@ -1285,12 +1285,12 @@ export async function getPayrolls(): Promise<PayrollRecord[]> {
     }))
   }
 
-  if (!auth.currentUser) return []
+  if (!getFirebaseAuth().currentUser) return []
   const path = "payrolls"
   try {
     const snap = await getDocs(
       query(
-        collection(db, path),
+        collection(getFirebaseDb(), path),
         where("status", "in", ["draft", "finalized", "processed"]),
         limit(50),
       ),
@@ -1347,7 +1347,7 @@ export async function savePayroll(payrollData: {
     }
   }
 
-  const uid = auth.currentUser?.uid
+  const uid = getFirebaseAuth().currentUser?.uid
   if (!uid) throw new Error("You must be signed in to manage payroll.")
 
   const payrollId = makeSafeId("pay")
@@ -1364,7 +1364,7 @@ export async function savePayroll(payrollData: {
   }
 
   try {
-    await setDoc(doc(db, "payrolls", payrollId), payload)
+    await setDoc(doc(getFirebaseDb(), "payrolls", payrollId), payload)
     const nowIso = new Date().toISOString()
     return { id: payrollId, ...payload, createdAt: nowIso, updatedAt: nowIso }
   } catch (error) {
@@ -1389,15 +1389,15 @@ export async function getAuditLogs(options?: { allUsers?: boolean; max?: number 
     }))
   }
 
-  const uid = auth.currentUser?.uid
+  const uid = getFirebaseAuth().currentUser?.uid
   if (!uid) return []
 
   const path = "auditLogs"
   try {
     const maxItems = options?.max || 50
     const q = options?.allUsers
-      ? query(collection(db, path), orderBy("createdAt", "desc"), limit(maxItems))
-      : query(collection(db, path), where("userId", "==", uid), limit(maxItems))
+      ? query(collection(getFirebaseDb(), path), orderBy("createdAt", "desc"), limit(maxItems))
+      : query(collection(getFirebaseDb(), path), where("userId", "==", uid), limit(maxItems))
     const snap = await getDocs(q)
     return snap.docs
       .map((d) => {
@@ -1434,18 +1434,18 @@ export async function createAuditLog(entry: {
     return
   }
 
-  const uid = auth.currentUser?.uid
+  const uid = getFirebaseAuth().currentUser?.uid
   if (!uid) return
 
   const logId = makeSafeId("log")
   const path = `auditLogs/${logId}`
   try {
-    await setDoc(doc(db, "auditLogs", logId), {
+    await setDoc(doc(getFirebaseDb(), "auditLogs", logId), {
       eventType: entry.eventType.slice(0, 80),
       description: entry.description.slice(0, 500),
       userId: uid,
-      userEmail: (entry.userEmail || auth.currentUser?.email || "").slice(0, 200),
-      userName: (entry.userName || auth.currentUser?.displayName || "User").slice(0, 120),
+      userEmail: (entry.userEmail || getFirebaseAuth().currentUser?.email || "").slice(0, 200),
+      userName: (entry.userName || getFirebaseAuth().currentUser?.displayName || "User").slice(0, 120),
       userRole: (entry.userRole || "employee").slice(0, 40),
       createdAt: serverTimestamp(),
     })
@@ -1460,11 +1460,11 @@ export async function getSettings<T extends object>(
   settingId: string,
   fallback: T,
 ): Promise<T> {
-  if (isExpressMode() || !auth.currentUser) return fallback
+  if (isExpressMode() || !getFirebaseAuth().currentUser) return fallback
 
   const path = `settings/${settingId}`
   try {
-    const snap = await getDoc(doc(db, "settings", settingId))
+    const snap = await getDoc(doc(getFirebaseDb(), "settings", settingId))
     if (!snap.exists()) return fallback
     const payload = snap.data()?.payload
     return payload && typeof payload === "object" ? ({ ...fallback, ...payload } as T) : fallback
@@ -1479,12 +1479,12 @@ export async function saveSettings<T extends object>(
   payload: T,
 ): Promise<void> {
   if (isExpressMode()) return
-  const uid = auth.currentUser?.uid
+  const uid = getFirebaseAuth().currentUser?.uid
   if (!uid) throw new Error("You must be signed in to save settings.")
 
   const path = `settings/${settingId}`
   try {
-    await setDoc(doc(db, "settings", settingId), {
+    await setDoc(doc(getFirebaseDb(), "settings", settingId), {
       scope,
       ownerId: uid,
       payload,
@@ -1510,7 +1510,7 @@ export async function getBlockchainStatus(): Promise<{
   if (isExpressMode()) {
     return expressFetch("blockchain/status")
   }
-  const idToken = await auth.currentUser?.getIdToken()
+  const idToken = await getFirebaseAuth().currentUser?.getIdToken()
   if (!idToken) {
     return {
       mode: "off-chain-hash",
@@ -1555,7 +1555,7 @@ export async function verifyAttendanceRecord(recordId: string): Promise<{
 
   const path = `attendance/${recordId}`
   try {
-    const snap = await getDoc(doc(db, "attendance", recordId))
+    const snap = await getDoc(doc(getFirebaseDb(), "attendance", recordId))
     if (!snap.exists()) {
       return {
         verified: false,
@@ -1604,7 +1604,7 @@ export async function verifyAttendanceRecord(recordId: string): Promise<{
     let explorerUrl: string | null = null
 
     try {
-      const idToken = await auth.currentUser?.getIdToken()
+      const idToken = await getFirebaseAuth().currentUser?.getIdToken()
       if (idToken && data.blockchainHash) {
         const res = await fetch("/api/blockchain/verify", {
           method: "POST",

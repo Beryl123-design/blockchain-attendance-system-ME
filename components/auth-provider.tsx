@@ -3,7 +3,7 @@
 import type React from "react"
 import { createContext, useContext, useEffect, useState, useCallback } from "react"
 import { onAuthStateChanged, signInWithPopup, signOut, type User as FirebaseUser } from "firebase/auth"
-import { auth, googleProvider } from "@/lib/firebase"
+import { getFirebaseAuth, getGoogleProvider, testConnection } from "@/lib/firebase"
 import {
   type AppUser,
   syncCurrentUserProfile,
@@ -50,6 +50,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return
     }
 
+    void testConnection()
+    const auth = getFirebaseAuth()
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user)
       if (user) {
@@ -77,7 +79,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [syncProfileForUser])
 
   const signInWithGoogle = useCallback(async () => {
-    const credential = await signInWithPopup(auth, googleProvider)
+    const credential = await signInWithPopup(getFirebaseAuth(), getGoogleProvider())
     const synced = await syncProfileForUser(credential.user)
     await createAuditLog({
       eventType: "User login",
@@ -107,7 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     await apiLogout()
     if (!isExpressMode()) {
-      await signOut(auth).catch(() => {})
+      await signOut(getFirebaseAuth()).catch(() => {})
     }
     setProfile(null)
     setFirebaseUser(null)

@@ -15,11 +15,16 @@ export type AuthData = {
   expiresAt: number
 }
 
-// Per-process fallback secret if SESSION_SECRET env var is not configured
-const RUNTIME_FALLBACK_SECRET = crypto.randomBytes(32).toString("hex")
+// Lazily initialized per-process fallback secret if SESSION_SECRET env var is not configured
+let runtimeFallbackSecret: string | null = null
 
 function getSessionSecret(): string {
-  return process.env.SESSION_SECRET || process.env.JWT_SECRET || RUNTIME_FALLBACK_SECRET
+  const configured = process.env.SESSION_SECRET || process.env.JWT_SECRET
+  if (configured) return configured
+  if (!runtimeFallbackSecret) {
+    runtimeFallbackSecret = crypto.randomBytes(32).toString("hex")
+  }
+  return runtimeFallbackSecret
 }
 
 export function signAuthPayload(authData: AuthData): string {
