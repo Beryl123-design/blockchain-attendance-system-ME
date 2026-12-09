@@ -1,0 +1,520 @@
+2026-12-09T12:41:50.428Z	Initializing build environment...
+2026-12-09T12:42:21.619Z	Success: Finished initializing build environment
+2026-12-09T12:42:22.934Z	Cloning repository...
+2026-12-09T12:42:25.175Z	Restoring from dependencies cache
+2026-12-09T12:42:25.177Z	Restoring from build output cache
+2026-12-09T12:42:25.179Z	Detected the following tools from environment: bun@1.4.4, npm@10.9.2, nodejs@24.22.1
+2026-12-09T12:42:25.549Z	Installing project dependencies: bun install --frozen-lockfile
+2026-12-09T12:42:25.652Z	bun install v1.4.4 (38afee6c8)
+2026-12-09T12:42:29.620Z	
+2026-12-09T12:42:29.621Z	+ @types/node@22.20.7
+2026-12-09T12:42:29.621Z	+ @types/react@18.3.32
+2026-12-09T12:42:29.621Z	+ @types/react-dom@18.3.7
+2026-12-09T12:42:29.622Z	+ @typescript-eslint/eslint-plugin@5.62.0
+2026-12-09T12:42:29.622Z	+ @typescript-eslint/parser@5.62.0
+2026-12-09T12:42:29.622Z	+ eslint@8.57.1
+2026-12-09T12:42:29.622Z	+ postcss@8.5.34
+2026-12-09T12:42:29.622Z	+ tailwindcss@3.4.19
+2026-12-09T12:42:29.622Z	+ typescript@5.9.3
+2026-12-09T12:42:29.622Z	+ @firebase/eslint-plugin-security-rules@0.0.2
+2026-12-09T12:42:29.622Z	+ @hookform/resolvers@3.10.0
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-accordion@1.3.2
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-alert-dialog@1.2.2
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-aspect-ratio@1.2.1
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-avatar@1.3.2
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-checkbox@1.4.2
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-collapsible@1.2.2
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-context-menu@2.4.2
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-dialog@1.3.2
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-dropdown-menu@2.2.2
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-hover-card@1.2.2
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-label@2.1.18
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-menubar@1.2.2
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-navigation-menu@1.4.2
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-popover@1.3.2
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-progress@1.2.2
+2026-12-09T12:42:29.622Z	+ @radix-ui/react-radio-group@1.5.2
+2026-12-09T12:42:29.623Z	+ @radix-ui/react-scroll-area@1.4.1
+2026-12-09T12:42:29.623Z	+ @radix-ui/react-select@2.4.2
+2026-12-09T12:42:29.623Z	+ @radix-ui/react-separator@1.2.1
+2026-12-09T12:42:29.623Z	+ @radix-ui/react-slider@1.6.2
+2026-12-09T12:42:29.623Z	+ @radix-ui/react-slot@1.5.1
+2026-12-09T12:42:29.623Z	+ @radix-ui/react-switch@1.4.2
+2026-12-09T12:42:29.623Z	+ @radix-ui/react-tabs@1.2.2
+2026-12-09T12:42:29.623Z	+ @radix-ui/react-toast@1.3.2
+2026-12-09T12:42:29.623Z	+ @radix-ui/react-toggle@1.2.2
+2026-12-09T12:42:29.623Z	+ @radix-ui/react-toggle-group@1.2.2
+2026-12-09T12:42:29.623Z	+ @radix-ui/react-tooltip@1.4.2
+2026-12-09T12:42:29.623Z	+ autoprefixer@10.7.1
+2026-12-09T12:42:29.623Z	+ class-variance-authority@0.7.1
+2026-12-09T12:42:29.623Z	+ clsx@2.1.1
+2026-12-09T12:42:29.623Z	+ cmdk@1.0.4
+2026-12-09T12:42:29.623Z	+ date-fns@4.4.0
+2026-12-09T12:42:29.623Z	+ embla-carousel-react@8.5.1
+2026-12-09T12:42:29.623Z	+ ethers@6.17.0
+2026-12-09T12:42:29.624Z	+ firebase@13.4.0
+2026-12-09T12:42:29.624Z	+ input-otp@1.4.1
+2026-12-09T12:42:29.624Z	+ lucide-react@0.454.0
+2026-12-09T12:42:29.624Z	+ next@15.5.29
+2026-12-09T12:42:29.624Z	+ next-themes@0.4.6
+2026-12-09T12:42:29.624Z	+ react@18.3.1
+2026-12-09T12:42:29.624Z	+ react-day-picker@10.0.2
+2026-12-09T12:42:29.625Z	+ react-dom@18.3.1
+2026-12-09T12:42:29.625Z	+ react-hook-form@7.93.0
+2026-12-09T12:42:29.628Z	+ react-resizable-panels@2.1.9
+2026-12-09T12:42:29.628Z	+ recharts@3.11.3
+2026-12-09T12:42:29.628Z	+ sonner@1.7.4
+2026-12-09T12:42:29.628Z	+ tailwind-merge@2.6.2
+2026-12-09T12:42:29.628Z	+ tailwindcss-animate@1.0.7
+2026-12-09T12:42:29.628Z	+ vaul@0.9.9
+2026-12-09T12:42:29.629Z	+ zod@3.25.76
+2026-12-09T12:42:29.629Z	
+2026-12-09T12:42:29.629Z	467 packages installed [3.99s]
+2026-12-09T12:42:29.629Z	
+2026-12-09T12:42:29.629Z	Blocked 2 postinstalls. Run `bun pm untrusted` for details.
+2026-12-09T12:42:29.885Z	Executing user build command: bun run build
+2026-12-09T12:42:29.941Z	$ next build
+2026-12-09T12:42:30.592Z	⚠ No build cache found. Please configure build caching for faster rebuilds. Read more: https://nextjs.org/docs/messages/no-cache
+2026-12-09T12:42:30.660Z	Attention: Next.js now collects completely anonymous telemetry regarding usage.
+2026-12-09T12:42:30.663Z	This information is used to shape Next.js' roadmap and prioritize features.
+2026-12-09T12:42:30.663Z	You can learn more, including how to opt-out if you'd not like to participate in this anonymous program, by visiting the following URL:
+2026-12-09T12:42:30.663Z	https://nextjs.org/telemetry
+2026-12-09T12:42:30.663Z	
+2026-12-09T12:42:30.737Z	   ▲ Next.js 15.5.29
+2026-12-09T12:42:30.737Z	   - Experiments (use with caution):
+2026-12-09T12:42:30.737Z	     · optimizePackageImports
+2026-12-09T12:42:30.737Z	
+2026-12-09T12:42:30.781Z	   Creating an optimized production build ...
+2026-12-09T12:42:55.026Z	 ✓ Compiled successfully in 22.1s
+2026-12-09T12:42:55.028Z	   Skipping validation of types
+2026-12-09T12:42:55.029Z	   Skipping linting
+2026-12-09T12:42:55.245Z	   Collecting page data ...
+2026-12-09T12:42:57.747Z	   Generating static pages (0/22) ...
+2026-12-09T12:42:58.515Z	   Generating static pages (5/22) 
+2026-12-09T12:42:58.515Z	   Generating static pages (10/22) 
+2026-12-09T12:42:58.515Z	   Generating static pages (16/22) 
+2026-12-09T12:42:58.654Z	 ✓ Generating static pages (22/22)
+2026-12-09T12:42:59.114Z	   Finalizing page optimization ...
+2026-12-09T12:42:59.115Z	   Collecting build traces ...
+2026-12-09T12:43:04.846Z	
+2026-12-09T12:43:04.850Z	Route (app)                                 Size  First Load JS
+2026-12-09T12:43:04.850Z	┌ ○ /                                    6.44 kB         315 kB
+2026-12-09T12:43:04.850Z	├ ○ /_not-found                            997 B         103 kB
+2026-12-09T12:43:04.850Z	├ ○ /admin-dashboard                     3.38 kB         524 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/attendance                        157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/auth                              157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/auth/logout                       157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/auth/refresh                      157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/blockchain/anchor                 157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/blockchain/status                 157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/blockchain/verify                 157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/bulletins                         157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/csrf                              157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/express/[...path]                 157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/issues                            157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/leave                             157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/logs/audit                        157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ƒ /api/users                             157 B         103 kB
+2026-12-09T12:43:04.850Z	├ ○ /attendance-details                    522 B         103 kB
+2026-12-09T12:43:04.850Z	├ ○ /dashboard                           76.6 kB         597 kB
+2026-12-09T12:43:04.850Z	├ ○ /permissions                         5.84 kB         339 kB
+2026-12-09T12:43:04.850Z	└ ○ /user-details                        6.09 kB         314 kB
+2026-12-09T12:43:04.850Z	+ First Load JS shared by all             102 kB
+2026-12-09T12:43:04.850Z	  ├ chunks/255-d1a5c4d6b601e986.js       46.3 kB
+2026-12-09T12:43:04.850Z	  ├ chunks/4bd1b696-409494caf8c83275.js  54.2 kB
+2026-12-09T12:43:04.850Z	  └ other shared chunks (total)          1.94 kB
+2026-12-09T12:43:04.850Z	
+2026-12-09T12:43:04.850Z	
+2026-12-09T12:43:04.851Z	○  (Static)   prerendered as static content
+2026-12-09T12:43:04.851Z	ƒ  (Dynamic)  server-rendered on demand
+2026-12-09T12:43:04.851Z	
+2026-12-09T12:43:04.883Z	Success: Build command completed
+2026-12-09T12:43:05.150Z	Executing user deploy command: npx wrangler deploy
+2026-12-09T12:43:06.402Z	npm warn exec The following package was not found and will be installed: wrangler@4.172.1
+2026-12-09T12:43:12.032Z	npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead
+2026-12-09T12:43:15.851Z	
+2026-12-09T12:43:15.851Z	 ⛅️ wrangler 4.172.1
+2026-12-09T12:43:15.852Z	────────────────────
+2026-12-09T12:43:15.927Z	
+2026-12-09T12:43:15.928Z	Detected Project Settings:
+2026-12-09T12:43:15.928Z	 - Worker Name: blockchain-attendance-system-me
+2026-12-09T12:43:15.928Z	 - Framework: Next.js
+2026-12-09T12:43:15.928Z	 - Build Command: npm run build
+2026-12-09T12:43:15.929Z	 - Output Directory: .next
+2026-12-09T12:43:15.929Z	
+2026-12-09T12:43:15.931Z	? Do you want to modify these settings?
+2026-12-09T12:43:15.932Z	🤖 Using fallback value in non-interactive context: no
+2026-12-09T12:43:15.934Z	
+2026-12-09T12:43:15.938Z	📦 Install packages:
+2026-12-09T12:43:15.939Z	 - wrangler (devDependency)
+2026-12-09T12:43:15.939Z	
+2026-12-09T12:43:15.939Z	📝 Update package.json scripts:
+2026-12-09T12:43:15.939Z	 - "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
+2026-12-09T12:43:15.939Z	 - "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview"
+2026-12-09T12:43:15.939Z	
+2026-12-09T12:43:15.940Z	📄 Create wrangler.jsonc:
+2026-12-09T12:43:15.940Z	  {
+2026-12-09T12:43:15.940Z	    "$schema": "node_modules/wrangler/config-schema.json",
+2026-12-09T12:43:15.940Z	    "name": "blockchain-attendance-system-me",
+2026-12-09T12:43:15.940Z	    "compatibility_date": "2026-12-07",
+2026-12-09T12:43:15.940Z	    "observability": {
+2026-12-09T12:43:15.940Z	      "enabled": true
+2026-12-09T12:43:15.940Z	    }
+2026-12-09T12:43:15.940Z	  }
+2026-12-09T12:43:15.940Z	
+2026-12-09T12:43:15.940Z	🛠️  Configuring project for Next.js with OpenNext by running `@opennextjs/cloudflare migrate`
+2026-12-09T12:43:15.940Z	
+2026-12-09T12:43:15.940Z	? Proceed with setup?
+2026-12-09T12:43:15.941Z	🤖 Using fallback value in non-interactive context: yes
+2026-12-09T12:43:34.484Z	npm warn exec The following package was not found and will be installed: @opennextjs/cloudflare@1.20.20
+2026-12-09T12:43:45.491Z	npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead
+2026-12-09T12:43:48.235Z	
+2026-12-09T12:43:48.235Z	┌───────────────────────────────┐
+2026-12-09T12:43:48.235Z	│ OpenNext — Cloudflare migrate │
+2026-12-09T12:43:48.235Z	└───────────────────────────────┘
+2026-12-09T12:43:48.237Z	
+2026-12-09T12:43:48.237Z	🚀 Setting up the OpenNext Cloudflare adapter...
+2026-12-09T12:43:48.237Z	
+2026-12-09T12:43:48.241Z	⚙️  Installing dependencies...
+2026-12-09T12:43:48.241Z	
+2026-12-09T12:43:48.291Z	bun add v1.4.4 (38afee6c8)
+2026-12-09T12:43:48.298Z	Resolving dependencies
+2026-12-09T12:43:51.018Z	Resolved, downloaded and extracted [1180]
+2026-12-09T12:43:52.894Z	Saved lockfile
+2026-12-09T12:43:52.896Z	
+2026-12-09T12:43:52.896Z	+ @types/node@22.20.7 (v26.6.11 available)
+2026-12-09T12:43:52.896Z	+ @types/react@18.3.32
+2026-12-09T12:43:52.896Z	+ @types/react-dom@18.3.7
+2026-12-09T12:43:52.896Z	+ @typescript-eslint/eslint-plugin@5.62.0
+2026-12-09T12:43:52.896Z	+ @typescript-eslint/parser@5.62.0
+2026-12-09T12:43:52.896Z	+ eslint@8.57.1
+2026-12-09T12:43:52.896Z	+ postcss@8.5.34
+2026-12-09T12:43:52.897Z	+ tailwindcss@3.4.19
+2026-12-09T12:43:52.897Z	+ typescript@5.9.3
+2026-12-09T12:43:52.897Z	+ wrangler@4.172.1
+2026-12-09T12:43:52.897Z	+ @firebase/eslint-plugin-security-rules@0.0.2
+2026-12-09T12:43:52.897Z	+ @hookform/resolvers@3.10.0
+2026-12-09T12:43:52.897Z	+ @radix-ui/react-accordion@1.3.2
+2026-12-09T12:43:52.897Z	+ @radix-ui/react-alert-dialog@1.2.2
+2026-12-09T12:43:52.897Z	+ @radix-ui/react-aspect-ratio@1.2.1
+2026-12-09T12:43:52.897Z	+ @radix-ui/react-avatar@1.3.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-checkbox@1.4.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-collapsible@1.2.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-context-menu@2.4.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-dialog@1.3.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-dropdown-menu@2.2.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-hover-card@1.2.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-label@2.1.18
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-menubar@1.2.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-navigation-menu@1.4.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-popover@1.3.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-progress@1.2.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-radio-group@1.5.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-scroll-area@1.4.1
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-select@2.4.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-separator@1.2.1
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-slider@1.6.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-slot@1.5.1
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-switch@1.4.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-tabs@1.2.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-toast@1.3.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-toggle@1.2.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-toggle-group@1.2.2
+2026-12-09T12:43:52.898Z	+ @radix-ui/react-tooltip@1.4.2
+2026-12-09T12:43:52.898Z	+ autoprefixer@10.7.1
+2026-12-09T12:43:52.898Z	+ class-variance-authority@0.7.1
+2026-12-09T12:43:52.898Z	+ clsx@2.1.1
+2026-12-09T12:43:52.898Z	+ cmdk@1.0.4
+2026-12-09T12:43:52.898Z	+ date-fns@4.4.0
+2026-12-09T12:43:52.898Z	+ embla-carousel-react@8.5.1
+2026-12-09T12:43:52.898Z	+ ethers@6.17.0
+2026-12-09T12:43:52.898Z	+ firebase@13.4.0
+2026-12-09T12:43:52.898Z	+ input-otp@1.4.1
+2026-12-09T12:43:52.898Z	+ lucide-react@0.454.0
+2026-12-09T12:43:52.898Z	+ next@15.5.29
+2026-12-09T12:43:52.898Z	+ next-themes@0.4.6
+2026-12-09T12:43:52.898Z	+ react@18.3.1
+2026-12-09T12:43:52.898Z	+ react-day-picker@10.0.2
+2026-12-09T12:43:52.898Z	+ react-dom@18.3.1
+2026-12-09T12:43:52.898Z	+ react-hook-form@7.93.0
+2026-12-09T12:43:52.898Z	+ react-resizable-panels@2.1.9
+2026-12-09T12:43:52.898Z	+ recharts@3.11.3
+2026-12-09T12:43:52.898Z	+ sonner@1.7.4
+2026-12-09T12:43:52.898Z	+ tailwind-merge@2.6.2
+2026-12-09T12:43:52.898Z	+ tailwindcss-animate@1.0.7
+2026-12-09T12:43:52.898Z	+ vaul@0.9.9
+2026-12-09T12:43:52.898Z	+ zod@3.25.76 (v4.6.7 available)
+2026-12-09T12:43:52.898Z	
+2026-12-09T12:43:52.898Z	installed @opennextjs/cloudflare@1.20.20 with binaries:
+2026-12-09T12:43:52.898Z	 - opennextjs-cloudflare
+2026-12-09T12:43:52.898Z	
+2026-12-09T12:43:52.898Z	727 packages installed [4.60s]
+2026-12-09T12:43:52.898Z	
+2026-12-09T12:43:52.898Z	Blocked 2 postinstalls. Run `bun pm untrusted` for details.
+2026-12-09T12:43:52.955Z	bun add v1.4.4 (38afee6c8)
+2026-12-09T12:43:52.962Z	Resolving dependencies
+2026-12-09T12:43:52.984Z	Resolved, downloaded and extracted [1]
+2026-12-09T12:43:54.960Z	
+2026-12-09T12:43:54.960Z	+ @types/node@22.20.7
+2026-12-09T12:43:54.960Z	+ @types/react@18.3.32
+2026-12-09T12:43:54.960Z	+ @types/react-dom@18.3.7
+2026-12-09T12:43:54.960Z	+ @typescript-eslint/eslint-plugin@5.62.0
+2026-12-09T12:43:54.960Z	+ @typescript-eslint/parser@5.62.0
+2026-12-09T12:43:54.960Z	+ eslint@8.57.1
+2026-12-09T12:43:54.960Z	+ postcss@8.5.34
+2026-12-09T12:43:54.960Z	+ tailwindcss@3.4.19
+2026-12-09T12:43:54.960Z	+ typescript@5.9.3
+2026-12-09T12:43:54.960Z	+ @firebase/eslint-plugin-security-rules@0.0.2
+2026-12-09T12:43:54.960Z	+ @hookform/resolvers@3.10.0
+2026-12-09T12:43:54.960Z	+ @opennextjs/cloudflare@1.20.20
+2026-12-09T12:43:54.960Z	+ @radix-ui/react-accordion@1.3.2
+2026-12-09T12:43:54.960Z	+ @radix-ui/react-alert-dialog@1.2.2
+2026-12-09T12:43:54.960Z	+ @radix-ui/react-aspect-ratio@1.2.1
+2026-12-09T12:43:54.960Z	+ @radix-ui/react-avatar@1.3.2
+2026-12-09T12:43:54.960Z	+ @radix-ui/react-checkbox@1.4.2
+2026-12-09T12:43:54.960Z	+ @radix-ui/react-collapsible@1.2.2
+2026-12-09T12:43:54.960Z	+ @radix-ui/react-context-menu@2.4.2
+2026-12-09T12:43:54.960Z	+ @radix-ui/react-dialog@1.3.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-dropdown-menu@2.2.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-hover-card@1.2.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-label@2.1.18
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-menubar@1.2.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-navigation-menu@1.4.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-popover@1.3.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-progress@1.2.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-radio-group@1.5.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-scroll-area@1.4.1
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-select@2.4.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-separator@1.2.1
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-slider@1.6.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-slot@1.5.1
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-switch@1.4.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-tabs@1.2.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-toast@1.3.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-toggle@1.2.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-toggle-group@1.2.2
+2026-12-09T12:43:54.961Z	+ @radix-ui/react-tooltip@1.4.2
+2026-12-09T12:43:54.961Z	+ autoprefixer@10.7.1
+2026-12-09T12:43:54.961Z	+ class-variance-authority@0.7.1
+2026-12-09T12:43:54.961Z	+ clsx@2.1.1
+2026-12-09T12:43:54.961Z	+ cmdk@1.0.4
+2026-12-09T12:43:54.961Z	+ date-fns@4.4.0
+2026-12-09T12:43:54.961Z	+ embla-carousel-react@8.5.1
+2026-12-09T12:43:54.961Z	+ ethers@6.17.0
+2026-12-09T12:43:54.961Z	+ firebase@13.4.0
+2026-12-09T12:43:54.961Z	+ input-otp@1.4.1
+2026-12-09T12:43:54.962Z	+ lucide-react@0.454.0
+2026-12-09T12:43:54.962Z	+ next@15.5.29
+2026-12-09T12:43:54.962Z	+ next-themes@0.4.6
+2026-12-09T12:43:54.962Z	+ react@18.3.1
+2026-12-09T12:43:54.962Z	+ react-day-picker@10.0.2
+2026-12-09T12:43:54.962Z	+ react-dom@18.3.1
+2026-12-09T12:43:54.962Z	+ react-hook-form@7.93.0
+2026-12-09T12:43:54.962Z	+ react-resizable-panels@2.1.9
+2026-12-09T12:43:54.962Z	+ recharts@3.11.3
+2026-12-09T12:43:54.962Z	+ sonner@1.7.4
+2026-12-09T12:43:54.962Z	+ tailwind-merge@2.6.2
+2026-12-09T12:43:54.962Z	+ tailwindcss-animate@1.0.7
+2026-12-09T12:43:54.962Z	+ vaul@0.9.9
+2026-12-09T12:43:54.962Z	+ zod@3.25.76
+2026-12-09T12:43:54.962Z	
+2026-12-09T12:43:54.962Z	installed wrangler@4.172.1 with binaries:
+2026-12-09T12:43:54.962Z	 - wrangler
+2026-12-09T12:43:54.962Z	 - wrangler2
+2026-12-09T12:43:54.962Z	 - cf-wrangler
+2026-12-09T12:43:54.962Z	
+2026-12-09T12:43:54.962Z	727 packages installed [2.01s]
+2026-12-09T12:43:54.962Z	
+2026-12-09T12:43:54.962Z	Blocked 2 postinstalls. Run `bun pm untrusted` for details.
+2026-12-09T12:43:54.962Z	⚙️  Creating wrangler.jsonc...
+2026-12-09T12:43:54.962Z	
+2026-12-09T12:43:56.049Z	(node:823) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+2026-12-09T12:43:56.050Z	(Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-09T12:43:56.388Z	WARN Failed to set up cache for your project.
+2026-12-09T12:43:56.390Z	After the migration completes, please manually setup cache in  wrangler.jsonc and open-next.config.ts files (for more details see: https://opennext.js.org/cloudflare/caching).
+2026-12-09T12:43:56.390Z	
+2026-12-09T12:43:56.390Z	⚙️  Creating open-next.config.ts...
+2026-12-09T12:43:56.390Z	
+2026-12-09T12:43:56.395Z	⚙️  Creating .dev.vars file...
+2026-12-09T12:43:56.395Z	
+2026-12-09T12:43:56.395Z	⚙️  Creating public/_headers file...
+2026-12-09T12:43:56.396Z	
+2026-12-09T12:43:56.396Z	⚙️  Updating package.json scripts...
+2026-12-09T12:43:56.396Z	
+2026-12-09T12:43:56.396Z	⚙️  Updating .gitignore file...
+2026-12-09T12:43:56.396Z	
+2026-12-09T12:43:56.396Z	⚙️  Updating Next.js config...
+2026-12-09T12:43:56.396Z	
+2026-12-09T12:43:56.396Z	⚙️  Checking for edge runtime usage...
+2026-12-09T12:43:56.396Z	
+2026-12-09T12:43:56.400Z	🎉 OpenNext Cloudflare adapter complete!
+2026-12-09T12:43:56.400Z	
+2026-12-09T12:43:56.400Z	Next steps:
+2026-12-09T12:43:56.400Z	- Run: "bun preview" to build and preview your Cloudflare application locally
+2026-12-09T12:43:56.400Z	- Run: "bun deploy" to deploy your application to Cloudflare Workers
+2026-12-09T12:43:56.400Z	- ⚠️  Setup cache, see https://opennext.js.org/cloudflare/caching for more details
+2026-12-09T12:43:56.400Z	
+2026-12-09T12:43:56.439Z	├ Adding Wrangler files to the .gitignore file
+2026-12-09T12:43:56.440Z	│ updated .gitignore file
+2026-12-09T12:43:56.440Z	│
+2026-12-09T12:43:56.440Z	[build] Running: npx opennextjs-cloudflare build
+2026-12-09T12:43:57.168Z	[build] 
+2026-12-09T12:43:57.168Z	[build] ┌─────────────────────────────┐
+2026-12-09T12:43:57.168Z	[build] │ OpenNext — Cloudflare build │
+2026-12-09T12:43:57.168Z	[build] └─────────────────────────────┘
+2026-12-09T12:43:57.169Z	[build] 
+2026-12-09T12:43:57.169Z	[build] 
+2026-12-09T12:43:57.864Z	[build] App directory: /opt/buildhome/repo
+2026-12-09T12:43:57.865Z	[build] Next.js version : 15.5.29
+2026-12-09T12:43:57.866Z	[build] 
+2026-12-09T12:43:57.866Z	[build] @opennextjs/cloudflare version: 1.20.20
+2026-12-09T12:43:57.866Z	[build] @opennextjs/aws version: 4.2.2
+2026-12-09T12:43:57.866Z	[build] workerd compatibility_date: 2026-12-07
+2026-12-09T12:43:57.867Z	[build] 
+2026-12-09T12:43:57.867Z	[build] 
+2026-12-09T12:43:57.867Z	[build] ┌─────────────────────────────────┐
+2026-12-09T12:43:57.867Z	[build] │ OpenNext — Building Next.js app │
+2026-12-09T12:43:57.867Z	[build] └─────────────────────────────────┘
+2026-12-09T12:43:57.867Z	[build] 
+2026-12-09T12:43:57.867Z	[build] 
+2026-12-09T12:43:57.927Z	[build] $ next build
+2026-12-09T12:43:57.927Z	[build] 
+2026-12-09T12:43:58.972Z	[build] Using secrets defined in .dev.vars
+2026-12-09T12:43:58.973Z	[build] 
+2026-12-09T12:43:59.079Z	[build]    ▲ Next.js 15.5.29
+2026-12-09T12:43:59.079Z	[build] 
+2026-12-09T12:43:59.082Z	[build]    - Experiments (use with caution):
+2026-12-09T12:43:59.083Z	[build]      · optimizePackageImports
+2026-12-09T12:43:59.083Z	[build] 
+2026-12-09T12:43:59.083Z	[build] 
+2026-12-09T12:43:59.238Z	[build]    Creating an optimized production build ...
+2026-12-09T12:43:59.238Z	[build] 
+2026-12-09T12:44:00.277Z	[build] Using secrets defined in .dev.vars
+2026-12-09T12:44:00.277Z	[build] 
+2026-12-09T12:44:07.035Z	[build] Using secrets defined in .dev.vars
+2026-12-09T12:44:07.035Z	[build] 
+2026-12-09T12:44:09.002Z	[build] Using secrets defined in .dev.vars
+2026-12-09T12:44:09.003Z	[build] 
+2026-12-09T12:44:12.812Z	[build]  ✓ Compiled successfully in 8.2s
+2026-12-09T12:44:12.812Z	[build] 
+2026-12-09T12:44:12.814Z	[build]    Skipping validation of types
+2026-12-09T12:44:12.815Z	[build] 
+2026-12-09T12:44:12.817Z	[build]    Skipping linting
+2026-12-09T12:44:12.817Z	[build] 
+2026-12-09T12:44:13.053Z	[build]    Collecting page data ...
+2026-12-09T12:44:13.054Z	[build] 
+2026-12-09T12:44:15.618Z	[build]    Generating static pages (0/22) ...
+2026-12-09T12:44:15.619Z	[build] 
+2026-12-09T12:44:16.267Z	[build]    Generating static pages (5/22) 
+2026-12-09T12:44:16.267Z	[build] 
+2026-12-09T12:44:16.338Z	[build]    Generating static pages (10/22) 
+2026-12-09T12:44:16.338Z	[build] 
+2026-12-09T12:44:16.338Z	[build]    Generating static pages (16/22) 
+2026-12-09T12:44:16.338Z	[build] 
+2026-12-09T12:44:16.577Z	[build]  ✓ Generating static pages (22/22)
+2026-12-09T12:44:16.578Z	[build] 
+2026-12-09T12:44:17.219Z	[build]    Finalizing page optimization ...
+2026-12-09T12:44:17.219Z	[build]    Collecting build traces ...
+2026-12-09T12:44:17.219Z	[build] 
+2026-12-09T12:44:31.704Z	[build] 
+2026-12-09T12:44:31.705Z	[build] 
+2026-12-09T12:44:31.710Z	[build] Route (app)                                 Size  First Load JS
+2026-12-09T12:44:31.710Z	[build] ┌ ○ /                                    6.44 kB         315 kB
+2026-12-09T12:44:31.710Z	[build] ├ ○ /_not-found                            997 B         103 kB
+2026-12-09T12:44:31.710Z	[build] ├ ○ /admin-dashboard                     3.38 kB         524 kB
+2026-12-09T12:44:31.710Z	[build] ├ ƒ /api/attendance                        157 B         103 kB
+2026-12-09T12:44:31.710Z	[build] ├ ƒ /api/auth                              157 B         103 kB
+2026-12-09T12:44:31.710Z	[build] ├ ƒ /api/auth/logout                       157 B         103 kB
+2026-12-09T12:44:31.710Z	[build] ├ ƒ /api/auth/refresh                      157 B         103 kB
+2026-12-09T12:44:31.710Z	[build] ├ ƒ /api/blockchain/anchor                 157 B         103 kB
+2026-12-09T12:44:31.710Z	[build] ├ ƒ /api/blockchain/status                 157 B         103 kB
+2026-12-09T12:44:31.710Z	[build] ├ ƒ /api/blockchain/verify                 157 B         103 kB
+2026-12-09T12:44:31.710Z	[build] ├ ƒ /api/bulletins                         157 B         103 kB
+2026-12-09T12:44:31.710Z	[build] ├ ƒ /api/csrf                              157 B         103 kB
+2026-12-09T12:44:31.710Z	[build] ├ ƒ /api/express/[...path]                 157 B         103 kB
+2026-12-09T12:44:31.710Z	[build] ├ ƒ /api/issues                            157 B         103 kB
+2026-12-09T12:44:31.710Z	[build] ├ ƒ /api/leave                             157 B         103 kB
+2026-12-09T12:44:31.711Z	[build] ├ ƒ /api/logs/audit                        157 B         103 kB
+2026-12-09T12:44:31.711Z	[build] ├ ƒ /api/users                             157 B         103 kB
+2026-12-09T12:44:31.711Z	[build] ├ ○ /attendance-details                    522 B         103 kB
+2026-12-09T12:44:31.711Z	[build] ├ ○ /dashboard                           76.6 kB         597 kB
+2026-12-09T12:44:31.711Z	[build] ├ ○ /permissions                         5.84 kB         339 kB
+2026-12-09T12:44:31.711Z	[build] └ ○ /user-details                        6.09 kB         314 kB
+2026-12-09T12:44:31.711Z	[build] + First Load JS shared by all             102 kB
+2026-12-09T12:44:31.711Z	[build]   ├ chunks/255-d1a5c4d6b601e986.js       46.3 kB
+2026-12-09T12:44:31.711Z	[build]   ├ chunks/4bd1b696-409494caf8c83275.js  54.2 kB
+2026-12-09T12:44:31.711Z	[build]   └ other shared chunks (total)          1.94 kB
+2026-12-09T12:44:31.711Z	[build] 
+2026-12-09T12:44:31.711Z	[build] 
+2026-12-09T12:44:31.711Z	[build] 
+2026-12-09T12:44:31.711Z	[build] ○  (Static)   prerendered as static content
+2026-12-09T12:44:31.711Z	[build] ƒ  (Dynamic)  server-rendered on demand
+2026-12-09T12:44:31.711Z	[build] 
+2026-12-09T12:44:31.711Z	[build] 
+2026-12-09T12:44:31.767Z	[build] 
+2026-12-09T12:44:31.767Z	[build] ┌──────────────────────────────┐
+2026-12-09T12:44:31.767Z	[build] │ OpenNext — Generating bundle │
+2026-12-09T12:44:31.767Z	[build] └──────────────────────────────┘
+2026-12-09T12:44:31.767Z	[build] 
+2026-12-09T12:44:31.767Z	[build] 
+2026-12-09T12:44:31.808Z	[build] Bundling middleware function...
+2026-12-09T12:44:31.808Z	[build] 
+2026-12-09T12:44:31.853Z	[build] Bundling static assets...
+2026-12-09T12:44:31.854Z	[build] 
+2026-12-09T12:44:31.861Z	[build] Bundling cache assets...
+2026-12-09T12:44:31.861Z	[build] 
+2026-12-09T12:44:31.870Z	[build] Building server function: default...
+2026-12-09T12:44:31.871Z	[build] 
+2026-12-09T12:44:37.140Z	[build] Applying code patches: 5.036s
+2026-12-09T12:44:37.141Z	[build] 
+2026-12-09T12:44:37.413Z	[build] # copyPackageTemplateFiles
+2026-12-09T12:44:37.413Z	[build] 
+2026-12-09T12:44:37.415Z	[build] ⚙️ Bundling the OpenNext server...
+2026-12-09T12:44:37.416Z	[build] 
+2026-12-09T12:44:37.416Z	[build] 
+2026-12-09T12:44:39.455Z	[build] Worker saved in `.open-next/worker.js` 🚀
+2026-12-09T12:44:39.455Z	[build] 
+2026-12-09T12:44:39.455Z	[build] OpenNext build complete.
+2026-12-09T12:44:39.455Z	[build] 
+2026-12-09T12:44:40.325Z	OpenNext project detected, calling `opennextjs-cloudflare deploy`
+2026-12-09T12:44:41.708Z	
+2026-12-09T12:44:41.709Z	┌──────────────────────────────┐
+2026-12-09T12:44:41.709Z	│ OpenNext — Cloudflare deploy │
+2026-12-09T12:44:41.709Z	└──────────────────────────────┘
+2026-12-09T12:44:41.709Z	
+2026-12-09T12:44:42.321Z	Using secrets defined in .dev.vars
+2026-12-09T12:44:42.711Z	Incremental cache does not need populating
+2026-12-09T12:44:42.712Z	Tag cache does not need populating
+2026-12-09T12:44:43.448Z	
+2026-12-09T12:44:43.448Z	 ⛅️ wrangler 4.172.1
+2026-12-09T12:44:43.448Z	────────────────────
+2026-12-09T12:44:43.454Z	
+2026-12-09T12:44:43.454Z	Cloudflare collects anonymous telemetry about your usage of Wrangler. Learn more at https://github.com/cloudflare/workers-sdk/tree/main/packages/wrangler/telemetry.md
+2026-12-09T12:44:47.276Z	🌀 Building list of assets...
+2026-12-09T12:44:47.279Z	✨ Read 126 files from the assets directory /opt/buildhome/repo/.open-next/assets
+2026-12-09T12:44:47.307Z	🌀 Starting asset upload...
+2026-12-09T12:44:49.018Z	🌀 Found 1 new or modified static asset to upload. Proceeding with upload...
+2026-12-09T12:44:49.020Z	+ /BUILD_ID
+2026-12-09T12:44:49.956Z	Uploaded 1 of 1 asset
+2026-12-09T12:44:49.956Z	✨ Success! Uploaded 1 file (90 already uploaded) (0.94 sec)
+2026-12-09T12:44:49.956Z	
+2026-12-09T12:44:50.156Z	Total Upload: 8614.21 KiB / gzip: 1853.54 KiB
+2026-12-09T12:44:56.825Z	Worker Startup Time: 170 ms
+2026-12-09T12:44:56.826Z	Your Worker has access to the following bindings:
+2026-12-09T12:44:56.826Z	Binding                                                          Resource      
+2026-12-09T12:44:56.826Z	env.WORKER_SELF_REFERENCE (blockchain-attendance-system-me)      Worker        
+2026-12-09T12:44:56.826Z	env.IMAGES                                                       Images        
+2026-12-09T12:44:56.827Z	env.ASSETS                                                       Assets        
+2026-12-09T12:44:56.827Z	
+2026-12-09T12:44:56.827Z	Uploaded blockchain-attendance-system-me (10.27 sec)
+2026-12-09T12:44:58.080Z	Deployed blockchain-attendance-system-me triggers (1.25 sec)
+2026-12-09T12:44:58.080Z	  https://blockchain-attendance-system-me.beryldanso.workers.dev
+2026-12-09T12:44:58.081Z	Current Version ID: 465a971d-57ff-47d6-8096-01e532d248d9
+2026-12-09T12:44:58.131Z	(node:1707) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+2026-12-09T12:44:58.131Z	(Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-09T12:44:58.274Z	Success: Deploy command completed
+2026-12-09T12:44:58.278Z	Uploading to dependency cache
+2026-12-09T12:44:58.280Z	Uploading to build output cache
+2026-12-09T12:45:01.376Z	Success: Build output uploaded to build cache.
+2026-12-09T12:45:08.499Z	Success: Dependencies uploaded to build cache.
+2026-12-09T12:45:08.821Z	✨ Success! Build completed.
