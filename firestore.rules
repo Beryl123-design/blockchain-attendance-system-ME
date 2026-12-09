@@ -82,7 +82,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid', 'email', 'name', 'role', 'department', 'jobTitle', 'status',
           'ethereumAddress', 'phoneNumber', 'address', 'emergencyContact', 'joinDate',
-          'createdAt', 'updatedAt'
+          'claimedFromId', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
@@ -96,6 +96,7 @@ service cloud.firestore {
         && isOptionalString(data, 'address', 200)
         && isOptionalString(data, 'emergencyContact', 120)
         && isOptionalString(data, 'joinDate', 40)
+        && (!('claimedFromId' in data) || data.claimedFromId == null || isValidId(data.claimedFromId))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -265,8 +266,19 @@ service cloud.firestore {
     // --- Collection Rules ---
 
     match /users/{userId} {
-      allow get: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isPrivilegedStaff());
-      allow list: if isVerifiedUser() && (existing().uid == request.auth.uid || isPrivilegedStaff());
+      allow get: if isVerifiedUser()
+        && isValidId(userId)
+        && (
+          isOwner(userId)
+          || (resource != null && existing().email == request.auth.token.email.lower())
+          || isPrivilegedStaff()
+        );
+      allow list: if isVerifiedUser()
+        && (
+          existing().uid == request.auth.uid
+          || existing().email == request.auth.token.email.lower()
+          || isPrivilegedStaff()
+        );
 
       allow create: if isVerifiedUser()
         && isValidId(userId)
@@ -275,7 +287,24 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().uid == userId
         && (
-          (isOwner(userId) && (incoming().role == 'employee' || (incoming().role == 'admin' && isBootstrappedAdmin())))
+          (
+            isOwner(userId)
+            && (!('claimedFromId' in incoming()) || incoming().claimedFromId == null)
+            && (incoming().role == 'employee' || (incoming().role == 'admin' && isBootstrappedAdmin()))
+          )
+          || (
+            isOwner(userId)
+            && 'claimedFromId' in incoming()
+            && isValidId(incoming().claimedFromId)
+            && incoming().claimedFromId != userId
+            && incoming().claimedFromId.matches('^usr_.*$')
+            && exists(/databases/$(database)/documents/users/$(incoming().claimedFromId))
+            && get(/databases/$(database)/documents/users/$(incoming().claimedFromId)).data.email == request.auth.token.email.lower()
+            && incoming().email == request.auth.token.email.lower()
+            && incoming().role == get(/databases/$(database)/documents/users/$(incoming().claimedFromId)).data.role
+            && incoming().status == get(/databases/$(database)/documents/users/$(incoming().claimedFromId)).data.status
+            && !existsAfter(/databases/$(database)/documents/users/$(incoming().claimedFromId))
+          )
           || isAdmin()
           || (isHR() && incoming().role != 'admin')
         );
@@ -304,12 +333,40 @@ service cloud.firestore {
               'emergencyContact', 'joinDate', 'ethereumAddress', 'updatedAt'
             ])
           )
+          || (
+            isOwner(userId)
+            && 'claimedFromId' in incoming()
+            && isValidId(incoming().claimedFromId)
+            && incoming().claimedFromId != userId
+            && incoming().claimedFromId.matches('^usr_.*$')
+            && exists(/databases/$(database)/documents/users/$(incoming().claimedFromId))
+            && get(/databases/$(database)/documents/users/$(incoming().claimedFromId)).data.email == request.auth.token.email.lower()
+            && incoming().email == request.auth.token.email.lower()
+            && incoming().role == get(/databases/$(database)/documents/users/$(incoming().claimedFromId)).data.role
+            && incoming().status == get(/databases/$(database)/documents/users/$(incoming().claimedFromId)).data.status
+            && !existsAfter(/databases/$(database)/documents/users/$(incoming().claimedFromId))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'department', 'jobTitle', 'role', 'status',
+              'phoneNumber', 'address', 'emergencyContact', 'joinDate', 'ethereumAddress',
+              'claimedFromId', 'updatedAt'
+            ])
+          )
         );
 
       allow delete: if isVerifiedUser()
         && isValidId(userId)
         && request.auth.uid != userId
-        && (isAdmin() || (isHR() && existing().role != 'admin'));
+        && (
+          isAdmin()
+          || (isHR() && existing().role != 'admin')
+          || (
+            userId.matches('^usr_.*$')
+            && existing().email == request.auth.token.email.lower()
+            && existing().uid == userId
+            && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.claimedFromId == userId
+          )
+        );
     }
 
     match /attendance/{recordId} {

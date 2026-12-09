@@ -17,6 +17,7 @@
         "address": { "type": "string", "maxLength": 200 },
         "emergencyContact": { "type": "string", "maxLength": 120 },
         "joinDate": { "type": "string", "maxLength": 40 },
+        "claimedFromId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

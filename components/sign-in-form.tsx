@@ -60,10 +60,15 @@ export default function SignInForm() {
         description: `Welcome back, ${syncedUser.name}!`,
       })
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to sign in with Google."
+      const rawMessage = error instanceof Error ? error.message : "Failed to sign in with Google."
+      const isUnauthorizedDomain = rawMessage.includes("auth/unauthorized-domain")
+      const host = typeof window !== "undefined" ? window.location.hostname : "this domain"
+      const message = isUnauthorizedDomain
+        ? `This domain (${host}) is not yet authorized in Firebase Authentication. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, then try again.`
+        : rawMessage
       setLoginError(message)
       toast({
-        title: "Sign-in failed",
+        title: isUnauthorizedDomain ? "Domain Not Authorized" : "Sign-in failed",
         description: message,
         variant: "destructive",
       })

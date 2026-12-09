@@ -11,6 +11,7 @@ import {
   orderBy,
   limit,
   serverTimestamp,
+  writeBatch,
   type Timestamp,
 } from "firebase/firestore"
 import type { User as FirebaseUser } from "firebase/auth"
@@ -313,22 +314,109 @@ export async function syncCurrentUserProfile(firebaseUser: FirebaseUser): Promis
 
   const syncPromise = (async (): Promise<AppUser> => {
     const userPath = `users/${uid}`
-    const ref = doc(getFirebaseDb(), "users", uid)
+    const db = getFirebaseDb()
+    const ref = doc(db, "users", uid)
+    const email = (firebaseUser.email || `${uid}@users.local`).trim().toLowerCase().slice(0, 200)
+    const displayName =
+      (firebaseUser.displayName || email.split("@")[0] || "Staff Member").trim().slice(0, 120) || "Staff Member"
 
     try {
       const existingSnap = await getDoc(ref)
+
+      // Look for an Admin/HR pre-provisioned account (`usr_...`) matching this user's verified email
+      let preProvisionedDoc: { id: string; data: Record<string, any> } | null = null
+      if (firebaseUser.email && firebaseUser.emailVerified) {
+        try {
+          const emailSnap = await getDocs(
+            query(collection(db, "users"), where("email", "==", email), limit(5)),
+          )
+          const match = emailSnap.docs.find((d) => d.id !== uid && d.id.startsWith("usr_"))
+          if (match) {
+            preProvisionedDoc = { id: match.id, data: match.data() }
+          }
+        } catch (lookupError) {
+          console.warn("Pre-provisioned account lookup skipped:", lookupError)
+        }
+      }
+
+      // Case 1: User already has a `users/{uid}` doc AND also has an unclaimed `usr_...` record from Admin Add User -> merge & clean up atomically
       if (existingSnap.exists()) {
+        if (preProvisionedDoc) {
+          const existingData = existingSnap.data()
+          const pre = preProvisionedDoc.data
+          const isBootstrappedAdmin = email === BOOTSTRAPPED_ADMIN_EMAIL && firebaseUser.emailVerified === true
+          // Never demote the bootstrapped admin
+          if (!isBootstrappedAdmin) {
+            const batch = writeBatch(db)
+            batch.update(ref, {
+              name: (String(pre.name || existingData.name || displayName)).trim().slice(0, 120),
+              role: ["employee", "supervisor", "hr", "admin"].includes(pre.role) ? pre.role : existingData.role,
+              department: (String(pre.department || existingData.department || "General")).trim().slice(0, 80),
+              jobTitle: (String(pre.jobTitle || existingData.jobTitle || "Staff")).trim().slice(0, 80),
+              status: pre.status === "Inactive" ? "Inactive" : "Active",
+              phoneNumber: String(existingData.phoneNumber || pre.phoneNumber || "").slice(0, 40),
+              address: String(existingData.address || pre.address || "").slice(0, 200),
+              emergencyContact: String(existingData.emergencyContact || pre.emergencyContact || "").slice(0, 120),
+              joinDate: String(pre.joinDate || existingData.joinDate || new Date().toISOString().split("T")[0]).slice(0, 40),
+              ethereumAddress: String(existingData.ethereumAddress || pre.ethereumAddress || "").slice(0, 100),
+              claimedFromId: preProvisionedDoc.id,
+              updatedAt: serverTimestamp(),
+            })
+            batch.delete(doc(db, "users", preProvisionedDoc.id))
+            await batch.commit()
+            const mergedSnap = await getDoc(ref)
+            if (mergedSnap.exists()) {
+              return normalizeUserDoc(mergedSnap.id, mergedSnap.data())
+            }
+          }
+        }
         return normalizeUserDoc(existingSnap.id, existingSnap.data())
       }
 
-      const email = (firebaseUser.email || `${uid}@users.local`).trim().toLowerCase()
+      // Case 2: First sign-in for an Admin/HR pre-provisioned account -> atomically claim into `users/{uid}` and remove the `usr_...` placeholder
+      if (preProvisionedDoc) {
+        const pre = preProvisionedDoc.data
+        const claimedPayload = {
+          uid,
+          email,
+          name: (String(pre.name || displayName)).trim().slice(0, 120) || displayName,
+          role: (["employee", "supervisor", "hr", "admin"].includes(pre.role) ? pre.role : "employee") as AppUser["role"],
+          department: (String(pre.department || "General")).trim().slice(0, 80) || "General",
+          jobTitle: (String(pre.jobTitle || "Staff")).trim().slice(0, 80) || "Staff",
+          status: pre.status === "Inactive" ? "Inactive" : "Active",
+          ethereumAddress: String(pre.ethereumAddress || "").slice(0, 100),
+          phoneNumber: String(pre.phoneNumber || "").slice(0, 40),
+          address: String(pre.address || "").slice(0, 200),
+          emergencyContact: String(pre.emergencyContact || "").slice(0, 120),
+          joinDate: String(pre.joinDate || new Date().toISOString().split("T")[0]).slice(0, 40),
+          claimedFromId: preProvisionedDoc.id,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }
+
+        try {
+          const batch = writeBatch(db)
+          batch.set(ref, claimedPayload)
+          batch.delete(doc(db, "users", preProvisionedDoc.id))
+          await batch.commit()
+          const claimedSnap = await getDoc(ref)
+          return normalizeUserDoc(uid, claimedSnap.data() || claimedPayload)
+        } catch (claimError) {
+          const raceSnap = await getDoc(ref).catch(() => null)
+          if (raceSnap && raceSnap.exists()) {
+            return normalizeUserDoc(raceSnap.id, raceSnap.data())
+          }
+          throw claimError
+        }
+      }
+
+      // Case 3: Brand-new self-registered user
       const isBootstrappedAdmin = email === BOOTSTRAPPED_ADMIN_EMAIL && firebaseUser.emailVerified === true
       const defaultRole: AppUser["role"] = isBootstrappedAdmin ? "admin" : "employee"
-      const displayName = (firebaseUser.displayName || email.split("@")[0] || "Staff Member").trim().slice(0, 120) || "Staff Member"
 
       const payload = {
         uid,
-        email: email.slice(0, 200),
+        email,
         name: displayName,
         role: defaultRole,
         department: isBootstrappedAdmin ? "Administration" : "General",
@@ -424,15 +512,40 @@ export async function createUser(userData: {
     return normalizeUserDoc(String(res.user.id), res.user)
   }
 
-  const newUid = makeSafeId("usr")
-  const path = `users/${newUid}`
+  const db = getFirebaseDb()
+  const normalizedEmail = userData.email.trim().toLowerCase().slice(0, 200)
   const allowedRole = (["employee", "supervisor", "hr", "admin"].includes(userData.role)
     ? userData.role
     : "employee") as AppUser["role"]
 
+  // If an account with this email already exists in Firestore (e.g. they already signed in with Google),
+  // update their existing record in place instead of creating a duplicate placeholder.
+  try {
+    const existingByEmail = await getDocs(
+      query(collection(db, "users"), where("email", "==", normalizedEmail), limit(5)),
+    )
+    if (!existingByEmail.empty) {
+      const targetDoc =
+        existingByEmail.docs.find((d) => !d.id.startsWith("usr_")) || existingByEmail.docs[0]
+      return await updateUser(targetDoc.id, {
+        name: userData.name.trim().slice(0, 120),
+        email: normalizedEmail,
+        role: allowedRole,
+        department: (userData.department || "General").trim().slice(0, 80),
+        jobTitle: (userData.jobTitle || "Staff").trim().slice(0, 80),
+        status: userData.status === "Inactive" ? "Inactive" : "Active",
+      })
+    }
+  } catch (lookupError) {
+    console.warn("Existing user email check skipped:", lookupError)
+  }
+
+  const newUid = makeSafeId("usr")
+  const path = `users/${newUid}`
+
   const payload = {
     uid: newUid,
-    email: userData.email.trim().toLowerCase().slice(0, 200),
+    email: normalizedEmail,
     name: userData.name.trim().slice(0, 120),
     role: allowedRole,
     department: (userData.department || "General").trim().slice(0, 80),
@@ -448,7 +561,7 @@ export async function createUser(userData: {
   }
 
   try {
-    await setDoc(doc(getFirebaseDb(), "users", newUid), payload)
+    await setDoc(doc(db, "users", newUid), payload)
     return normalizeUserDoc(newUid, { ...payload, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path)
