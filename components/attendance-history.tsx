@@ -190,6 +190,9 @@ export function AttendanceHistory() {
     if (filter === "field") {
       return record.dutyMode === "field_work" || record.dutyMode === "emergency_callout" || record.clockOutMethod === "field"
     }
+    if (filter === "pending_approval") {
+      return record.approvalStatus === "pending"
+    }
     if (filter === "today") {
       return record.date === new Date().toISOString().split("T")[0]
     }
@@ -216,7 +219,7 @@ export function AttendanceHistory() {
           </div>
           <div className="flex items-center gap-2">
             <Select value={filter} onValueChange={setFilter}>
-              <SelectTrigger className="w-[170px]">
+              <SelectTrigger className="w-[180px]">
                 <SelectValue placeholder="Filter" />
               </SelectTrigger>
               <SelectContent>
@@ -225,6 +228,7 @@ export function AttendanceHistory() {
                 <SelectItem value="week">This Week</SelectItem>
                 <SelectItem value="month">This Month</SelectItem>
                 <SelectItem value="field">Field &amp; Call-Outs</SelectItem>
+                <SelectItem value="pending_approval">Pending Approval</SelectItem>
               </SelectContent>
             </Select>
             <Button variant="outline" size="icon" onClick={() => void loadRecords()} disabled={loading}>
@@ -245,16 +249,22 @@ export function AttendanceHistory() {
                   <TableHead>Duty &amp; Location</TableHead>
                   <TableHead>Check In</TableHead>
                   <TableHead>Check Out</TableHead>
+                  <TableHead>Net Worked</TableHead>
                   <TableHead>Break / OT</TableHead>
                   <TableHead>Integrity</TableHead>
                   <TableHead>Status</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredRecords.map((record) => (
+                {filteredRecords.map((record) => {
+                  const grossSeconds = record.checkOut
+                    ? Math.max(0, Math.floor((new Date(record.checkOut).getTime() - new Date(record.checkIn).getTime()) / 1000))
+                    : 0
+                  const netSeconds = Math.max(0, grossSeconds - (record.totalBreakTime || 0))
+                  return (
                   <TableRow key={record.id}>
                     <TableCell className="whitespace-nowrap">
-                      <div className="flex items-center">
+                      <div className="flex items-center font-mono tabular-nums text-xs">
                         <Calendar className="mr-2 h-4 w-4 text-muted-foreground" />
                         {record.date}
                       </div>
@@ -295,13 +305,13 @@ export function AttendanceHistory() {
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
+                    <TableCell className="whitespace-nowrap font-mono tabular-nums text-xs">
                       <div className="flex items-center">
                         <Clock className="mr-2 h-4 w-4 text-green-600" />
                         {formatTime(record.checkIn)}
                       </div>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
+                    <TableCell className="whitespace-nowrap font-mono tabular-nums text-xs">
                       {record.checkOut ? (
                         <div className="flex items-center">
                           <Clock className="mr-2 h-4 w-4 text-red-600" />
@@ -311,9 +321,19 @@ export function AttendanceHistory() {
                         "-"
                       )}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-xs">
+                    <TableCell className="whitespace-nowrap font-mono tabular-nums text-xs font-semibold text-navy">
+                      {record.checkOut ? formatDuration(netSeconds) : "Active"}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap font-mono tabular-nums text-xs">
                       <div>Break: {formatDuration(record.totalBreakTime)}</div>
-                      <div>OT: {formatDuration(record.overtime)}</div>
+                      <div className={record.overtime > 0 ? "text-purple-700 font-medium" : ""}>
+                        OT: {formatDuration(record.overtime)}
+                        {record.overtime > 0 && record.overtimeStartTime ? (
+                          <span className="text-[10px] text-muted-foreground ml-1">
+                            (from {formatTime(record.overtimeStartTime)})
+                          </span>
+                        ) : null}
+                      </div>
                     </TableCell>
                     <TableCell>
                       {record.blockchainHash ? (
@@ -389,7 +409,8 @@ export function AttendanceHistory() {
                       </div>
                     </TableCell>
                   </TableRow>
-                ))}
+                  )
+                })}
               </TableBody>
             </Table>
           </div>

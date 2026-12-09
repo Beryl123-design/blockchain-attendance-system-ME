@@ -105,57 +105,62 @@ export function ManageBulletins() {
   }
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
+    <Card className="border-slate-200 shadow-none">
+      <CardHeader className="flex flex-row items-center justify-between border-b border-slate-100 pb-4">
         <div>
-          <CardTitle>Manage Bulletins</CardTitle>
-          <CardDescription>Create and manage cybersecurity awareness bulletins</CardDescription>
+          <CardTitle className="text-navy">Security Tips &amp; Bulletins</CardTitle>
+          <CardDescription>
+            Publish cybersecurity tips here — active tips automatically appear in the floating Security Tip card on
+            Employee, Supervisor, and HR dashboards.
+          </CardDescription>
         </div>
         <Button variant="outline" size="icon" onClick={() => void loadBulletins()} disabled={loading}>
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
         </Button>
       </CardHeader>
-      <CardContent>
+      <CardContent className="pt-5">
         <div className="mb-4">
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button>
+              <Button className="bg-steel-blue hover:bg-steel-blue/90 text-white">
                 <Plus className="mr-2 h-4 w-4" />
-                Add New Bulletin
+                Add Security Tip
               </Button>
             </DialogTrigger>
             <DialogContent>
               <form onSubmit={handleSubmit}>
                 <DialogHeader>
-                  <DialogTitle>Create New Bulletin</DialogTitle>
-                  <DialogDescription>Add a new cybersecurity awareness bulletin for employees</DialogDescription>
+                  <DialogTitle>Publish Security Tip</DialogTitle>
+                  <DialogDescription>
+                    This tip will rotate inside the floating Security Tip pop-up card for staff members.
+                  </DialogDescription>
                 </DialogHeader>
                 <div className="grid gap-4 py-4">
                   <div className="grid gap-2">
-                    <Label htmlFor="title">Title</Label>
+                    <Label htmlFor="title">Tip Title</Label>
                     <Input
                       id="title"
                       value={newBulletin.title}
                       onChange={(e) => setNewBulletin((prev) => ({ ...prev, title: e.target.value }))}
-                      placeholder="Enter bulletin title"
+                      placeholder="e.g., Verify Field GPS Before Clock-Out"
                       required
                     />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="content">Content</Label>
+                    <Label htmlFor="content">Tip Message</Label>
                     <Textarea
                       id="content"
                       value={newBulletin.content}
                       onChange={(e) => setNewBulletin((prev) => ({ ...prev, content: e.target.value }))}
-                      placeholder="Enter bulletin content"
+                      placeholder="Enter clear guidance to show in the staff Security Tip pop-up..."
                       className="min-h-[100px]"
                       required
                     />
                   </div>
                 </div>
                 <DialogFooter>
-                  <Button type="submit" disabled={saving}>
-                    {saving ? "Publishing..." : "Create Bulletin"}
+                  <Button type="submit" disabled={saving} className="bg-steel-blue hover:bg-steel-blue/90 text-white">
+                    {saving ? "Publishing..." : "Publish Tip"}
                   </Button>
                 </DialogFooter>
               </form>
@@ -164,32 +169,33 @@ export function ManageBulletins() {
         </div>
 
         <ScrollArea className="h-[500px] pr-4">
-          <div className="space-y-4">
+          <div className="space-y-3">
             {loading ? (
-              <div className="text-center py-8 text-muted-foreground">Loading bulletins...</div>
+              <div className="text-center py-8 text-muted-foreground text-sm">Loading security tips...</div>
             ) : bulletins.length > 0 ? (
               bulletins.map((bulletin) => (
-                <Card key={bulletin.id}>
+                <Card key={bulletin.id} className="border-slate-200 shadow-none">
                   <CardHeader className="pb-2">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-lg">{bulletin.title}</CardTitle>
-                      <Button variant="destructive" size="sm" onClick={() => void handleDelete(bulletin.id)}>
+                    <div className="flex items-center justify-between gap-3">
+                      <CardTitle className="text-base text-navy">{bulletin.title}</CardTitle>
+                      <Button variant="outline" size="sm" className="text-red-600 border-red-200 hover:bg-red-50" onClick={() => void handleDelete(bulletin.id)}>
                         Delete
                       </Button>
                     </div>
-                    <CardDescription>
-                      Posted on {bulletin.createdAt ? new Date(bulletin.createdAt).toLocaleDateString() : "-"} by{" "}
+                    <CardDescription className="text-xs">
+                      Published {bulletin.createdAt ? new Date(bulletin.createdAt).toLocaleDateString() : "-"} by{" "}
                       {bulletin.authorName}
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <p className="text-sm text-muted-foreground">{bulletin.content}</p>
+                    <p className="text-sm text-slate-700 leading-relaxed">{bulletin.content}</p>
                   </CardContent>
                 </Card>
               ))
             ) : (
-              <div className="text-center py-8 text-muted-foreground">
-                No bulletins published yet. Click &quot;Add New Bulletin&quot; to publish one.
+              <div className="text-center py-10 text-muted-foreground text-sm border border-dashed border-slate-200 rounded-lg">
+                No custom security tips published yet. Default cybersecurity tips are currently shown to staff until you
+                add one above.
               </div>
             )}
           </div>

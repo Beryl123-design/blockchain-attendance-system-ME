@@ -15,7 +15,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/components/ui/use-toast"
 import {
   LayoutDashboard,
-  Clock,
   Calendar,
   UserIcon,
   Settings,
@@ -23,13 +22,13 @@ import {
   AlertTriangle,
   History,
   BarChart,
-  Shield,
   RefreshCw,
   Save,
   Send,
 } from "lucide-react"
 import { TimeTracking } from "@/components/time-tracking"
 import { AttendanceHistory } from "@/components/attendance-history"
+import { RecentShiftsStrip } from "@/components/recent-shifts-strip"
 import { LeaveForm } from "@/components/leave-form"
 import { UserProfile } from "@/components/user-profile"
 import { EmployeeAnalytics } from "@/components/employee-analytics"
@@ -210,12 +209,10 @@ export function EmployeeDashboard() {
 
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { id: "time-tracking", label: "Time Tracking", icon: Clock },
     { id: "history", label: "Attendance History", icon: History },
     { id: "leave", label: "Leave Requests", icon: Calendar },
     { id: "analytics", label: "My Analytics", icon: BarChart },
     { id: "issues", label: "Report Issue", icon: AlertTriangle },
-    { id: "security", label: "Security Tips", icon: Shield },
     { id: "profile", label: "Profile", icon: UserIcon },
     { id: "settings", label: "Settings", icon: Settings },
   ]
@@ -317,19 +314,29 @@ export function EmployeeDashboard() {
                     <CardTitle className="text-sm font-medium text-muted-foreground">Today&apos;s Status</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <div className="text-2xl font-bold capitalize">
+                    <div className="text-2xl font-bold">
                       {todayRecord
-                        ? todayRecord.status === "field_work"
-                          ? "Field Work"
-                          : todayRecord.status === "emergency"
-                            ? "Emergency Call-Out"
-                            : todayRecord.status
+                        ? todayRecord.status === "out"
+                          ? todayRecord.clockOutMethod === "field"
+                            ? "Field Clock-Out"
+                            : "Clocked Out"
+                          : todayRecord.status === "field_work"
+                            ? "Field Work"
+                            : todayRecord.status === "emergency"
+                              ? "Emergency Call-Out"
+                              : todayRecord.status === "break"
+                                ? "On Break"
+                                : todayRecord.status === "overtime"
+                                  ? "Overtime"
+                                  : "Clocked In"
                         : "Not Clocked In"}
                     </div>
                     <p className="text-xs text-muted-foreground mt-1">
                       {todayRecord
-                        ? `Clocked in at ${new Date(todayRecord.checkIn).toLocaleTimeString()}${todayRecord.location ? ` · ${todayRecord.location}` : ""}`
-                        : "Use Time Tracking below to start your shift"}
+                        ? todayRecord.checkOut
+                          ? `Clocked out at ${new Date(todayRecord.checkOut).toLocaleTimeString()}${todayRecord.approvalStatus === "pending" ? " · Pending Approval" : ""}`
+                          : `Clocked in at ${new Date(todayRecord.checkIn).toLocaleTimeString()}${todayRecord.location ? ` · ${todayRecord.location}` : ""}${todayRecord.approvalStatus === "pending" ? " · Pending Approval" : ""}`
+                        : "Use Shift & Field Dispatch below to clock in"}
                     </p>
                   </CardContent>
                 </Card>
@@ -361,7 +368,7 @@ export function EmployeeDashboard() {
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="lg:col-span-2">
-                  <TimeTracking employeeRole="employee" />
+                  <TimeTracking employeeRole="employee" onAttendanceChange={loadData} />
                 </div>
 
                 <Card>
@@ -392,14 +399,17 @@ export function EmployeeDashboard() {
                   </CardContent>
                 </Card>
               </div>
+
+              <RecentShiftsStrip
+                records={attendanceRecords}
+                onViewFullHistory={() => setActiveTab("history")}
+              />
             </>
           )}
 
-          {activeTab === "time-tracking" && <TimeTracking employeeRole="employee" />}
           {activeTab === "history" && <AttendanceHistory />}
           {activeTab === "leave" && <LeaveForm />}
           {activeTab === "analytics" && <EmployeeAnalytics />}
-          {activeTab === "security" && <CybersecurityAwareness />}
           {activeTab === "profile" && <UserProfile />}
 
           {activeTab === "issues" && (
@@ -510,6 +520,7 @@ export function EmployeeDashboard() {
           )}
         </main>
       </div>
+      <CybersecurityAwareness />
     </div>
   )
 }

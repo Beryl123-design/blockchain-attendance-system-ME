@@ -35,15 +35,12 @@ import {
   BarChart,
   UserIcon,
   ExternalLink,
-  Zap,
   MapPin,
 } from "lucide-react"
 import { AddUserForm } from "@/components/add-user-form"
 import { UsersList } from "@/components/users-list"
 import { ManageBulletins } from "@/components/manage-bulletins"
 import { IssuesList } from "@/components/issues-list"
-import { LeaveApplications } from "@/components/leave-applications"
-import { EmergencyApprovals } from "@/components/emergency-approvals"
 import { AttendanceChart } from "@/components/attendance-chart"
 import { AnalyticsDashboard } from "@/components/analytics-dashboard"
 import { UserProfile } from "@/components/user-profile"
@@ -68,6 +65,8 @@ import {
 interface AdminSettings {
   workStartTime: string
   workEndTime: string
+  breakStartTime: string
+  breakEndTime: string
   lateThreshold: string
   gracePeriod: string
   autoClockOut: boolean
@@ -89,6 +88,8 @@ interface AdminSettings {
 const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   workStartTime: "08:00",
   workEndTime: "17:00",
+  breakStartTime: "12:00",
+  breakEndTime: "13:00",
   lateThreshold: "15",
   gracePeriod: "5",
   autoClockOut: true,
@@ -107,7 +108,11 @@ const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   companyAddress: "Avenor, Accra West Region, Ghana",
 }
 
-export function AdminDashboard() {
+interface AdminDashboardProps {
+  onSwitchView?: (role: "hr" | "supervisor" | "employee") => void
+}
+
+export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
   const router = useRouter()
   const { profile, signOutUser } = useAuth()
   const [activeTab, setActiveTab] = useState("dashboard")
@@ -143,7 +148,7 @@ export function AdminDashboard() {
       setTodayAttendance(attendanceRes.records)
       setPendingCalloutsCount(
         allAttendanceRes.records.filter(
-          (r) => (r.dutyMode === "emergency_callout" || r.status === "emergency") && r.approvalStatus === "pending",
+          (r) => (Boolean(r.checkOut) || r.status === "out") && r.approvalStatus === "pending",
         ).length,
       )
       setLeaveApplications(leavesRes.applications)
@@ -188,6 +193,8 @@ export function AdminDashboard() {
         saveSettings("schedule", "admin", {
           workStartTime: settings.workStartTime,
           workEndTime: settings.workEndTime,
+          breakStartTime: settings.breakStartTime,
+          breakEndTime: settings.breakEndTime,
           lateThreshold: settings.lateThreshold,
           gracePeriod: settings.gracePeriod,
           requireEmergencyApproval: settings.requireEmergencyApproval,
@@ -238,9 +245,7 @@ export function AdminDashboard() {
     { id: "analytics", label: "Analytics", icon: BarChart },
     { id: "users", label: "Users", icon: Users },
     { id: "add-user", label: "Add User", icon: UserPlus },
-    { id: "callouts", label: pendingCalloutsCount > 0 ? `Emergency Call-Outs (${pendingCalloutsCount})` : "Emergency Call-Outs", icon: Zap },
-    { id: "leave", label: "Leave Requests", icon: Calendar },
-    { id: "bulletins", label: "Bulletins", icon: Bell },
+    { id: "bulletins", label: "Security Tips", icon: Shield },
     { id: "issues", label: "Issues", icon: AlertTriangle },
     { id: "profile", label: "My Profile", icon: UserIcon },
     { id: "settings", label: "Settings", icon: Settings },
@@ -340,16 +345,18 @@ export function AdminDashboard() {
             <>
               {pendingCalloutsCount > 0 && (
                 <Alert className="border-amber-200 bg-amber-50">
-                  <Zap className="h-4 w-4 text-amber-600" />
+                  <MapPin className="h-4 w-4 text-amber-600" />
                   <AlertDescription className="flex items-center justify-between text-amber-900">
                     <span>
                       {pendingCalloutsCount === 1
-                        ? "1 emergency call-out shift is awaiting supervisor approval."
-                        : `${pendingCalloutsCount} emergency call-out shifts are awaiting supervisor approval.`}
+                        ? "1 completed field clock-out is awaiting supervisor end-of-day GPS review."
+                        : `${pendingCalloutsCount} completed field clock-outs are awaiting supervisor end-of-day GPS review.`}
                     </span>
-                    <Button variant="outline" size="sm" onClick={() => setActiveTab("callouts")}>
-                      Review Call-Outs
-                    </Button>
+                    {onSwitchView && (
+                      <Button variant="outline" size="sm" onClick={() => onSwitchView("supervisor")}>
+                        Inspect in Supervisor View
+                      </Button>
+                    )}
                   </AlertDescription>
                 </Alert>
               )}
@@ -469,8 +476,6 @@ export function AdminDashboard() {
           {activeTab === "analytics" && <AnalyticsDashboard />}
           {activeTab === "users" && <UsersList />}
           {activeTab === "add-user" && <AddUserForm />}
-          {activeTab === "callouts" && <EmergencyApprovals onReviewed={() => void loadDashboardData()} />}
-          {activeTab === "leave" && <LeaveApplications />}
           {activeTab === "bulletins" && <ManageBulletins />}
           {activeTab === "issues" && <IssuesList />}
           {activeTab === "profile" && <UserProfile />}
@@ -497,12 +502,30 @@ export function AdminDashboard() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="workEndTime">Work End Time</Label>
+                      <Label htmlFor="workEndTime">Work End Time (Overtime starts after this)</Label>
                       <Input
                         id="workEndTime"
                         type="time"
                         value={settings.workEndTime}
                         onChange={(e) => setSettings({ ...settings, workEndTime: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="breakStartTime">Designated Break Start</Label>
+                      <Input
+                        id="breakStartTime"
+                        type="time"
+                        value={settings.breakStartTime}
+                        onChange={(e) => setSettings({ ...settings, breakStartTime: e.target.value })}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="breakEndTime">Designated Break End (Auto-deducted if unlogged)</Label>
+                      <Input
+                        id="breakEndTime"
+                        type="time"
+                        value={settings.breakEndTime}
+                        onChange={(e) => setSettings({ ...settings, breakEndTime: e.target.value })}
                       />
                     </div>
                     <div className="space-y-2">

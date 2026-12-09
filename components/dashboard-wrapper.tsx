@@ -3,6 +3,7 @@
 import { useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { AdminDashboard } from "@/components/admin-dashboard"
+import { AdminRoleMonitor } from "@/components/admin-role-monitor"
 import { EmployeeDashboard } from "@/components/employee-dashboard"
 import { HRDashboard } from "@/components/hr-dashboard"
 import { SupervisorDashboard } from "@/components/supervisor-dashboard"
@@ -39,7 +40,10 @@ export default function DashboardWrapper() {
   }
 
   const renderDashboard = () => {
-    if (activeRole === "admin") return <AdminDashboard />
+    if (profile.role === "admin") {
+      if (activeRole === "admin") return <AdminDashboard onSwitchView={(role) => setPreviewRole(role)} />
+      return <AdminRoleMonitor roleView={activeRole} onReturnToAdmin={() => setPreviewRole(null)} />
+    }
     if (activeRole === "hr") return <HRDashboard />
     if (activeRole === "supervisor") return <SupervisorDashboard />
     return <EmployeeDashboard />

@@ -100,17 +100,17 @@ export function CybersecurityAwareness({ className }: CybersecurityAwarenessProp
           </Badge>
         </Button>
       ) : (
-        <Card className="border-steel-blue shadow-lg bg-white/95 backdrop-blur-sm">
-          <CardHeader className="flex flex-row items-center justify-between py-3 px-4 bg-navy text-white rounded-t-lg">
-            <CardTitle className="text-sm font-medium flex items-center">
-              <Shield className="h-4 w-4 mr-2" />
-              Cybersecurity Awareness
+        <Card className="border-slate-200 shadow-xl bg-white overflow-hidden">
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 py-3 px-4 bg-navy text-white rounded-t-lg">
+            <CardTitle className="text-sm font-semibold text-white flex items-center gap-2">
+              <Shield className="h-4 w-4 text-sky-300 shrink-0" />
+              <span>Security Tip</span>
             </CardTitle>
             <div className="flex items-center gap-1">
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-6 w-6 text-white hover:bg-navy/80 hover:text-white"
+                className="h-6 w-6 text-white/90 hover:bg-white/15 hover:text-white"
                 onClick={handleToggleMinimize}
                 aria-label="Minimize"
               >
@@ -119,7 +119,7 @@ export function CybersecurityAwareness({ className }: CybersecurityAwarenessProp
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-6 w-6 text-white hover:bg-navy/80 hover:text-white"
+                className="h-6 w-6 text-white/90 hover:bg-white/15 hover:text-white"
                 onClick={handleDismiss}
                 aria-label="Close"
               >
@@ -128,10 +128,10 @@ export function CybersecurityAwareness({ className }: CybersecurityAwarenessProp
             </div>
           </CardHeader>
           <CardContent className="p-4">
-            <div className="text-sm text-navy">{tips[currentTipIndex % tips.length]}</div>
+            <p className="text-sm leading-relaxed text-slate-800">{tips[currentTipIndex % tips.length]}</p>
           </CardContent>
-          <CardFooter className="flex justify-between items-center px-4 py-2 bg-gray-50 text-xs text-muted-foreground rounded-b-lg">
-            <span>
+          <CardFooter className="flex justify-between items-center px-4 py-2.5 bg-slate-50 border-t border-slate-100 text-xs text-slate-600 rounded-b-lg">
+            <span className="tabular-nums">
               Tip {(currentTipIndex % tips.length) + 1} of {tips.length}
             </span>
             <div className="flex gap-2">

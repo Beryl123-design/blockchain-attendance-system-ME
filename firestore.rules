@@ -121,8 +121,8 @@ service cloud.firestore {
         && isOptionalString(data, 'checkOut', 64)
         && data.status in ['in', 'field_work', 'emergency', 'break', 'overtime', 'out', 'present', 'absent', 'late', 'leave']
         && isOptionalEnum(data, 'dutyMode', ['office', 'field_work', 'emergency_callout'])
-        && data.totalBreakTime is number && data.totalBreakTime >= 0 && data.totalBreakTime <= 86400
-        && data.overtime is number && data.overtime >= 0 && data.overtime <= 86400
+        && data.totalBreakTime is number && data.totalBreakTime >= 0 && data.totalBreakTime <= 604800
+        && data.overtime is number && data.overtime >= 0 && data.overtime <= 604800
         && isOptionalString(data, 'breakStartTime', 64)
         && isOptionalString(data, 'overtimeStartTime', 64)
         && isOptionalString(data, 'location', 120)
@@ -142,6 +142,31 @@ service cloud.firestore {
         && isOptionalString(data, 'checkOutTxHash', 66)
         && data.verified is bool
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceUpdate(data) {
+      return isValidId(data.userId)
+        && data.status in ['in', 'field_work', 'emergency', 'break', 'overtime', 'out', 'present', 'absent', 'late', 'leave']
+        && isOptionalEnum(data, 'dutyMode', ['office', 'field_work', 'emergency_callout'])
+        && isOptionalString(data, 'checkOut', 64)
+        && isOptionalNumber(data, 'totalBreakTime', 0, 604800)
+        && isOptionalNumber(data, 'overtime', 0, 604800)
+        && isOptionalString(data, 'breakStartTime', 64)
+        && isOptionalString(data, 'overtimeStartTime', 64)
+        && isOptionalString(data, 'location', 120)
+        && isOptionalNumber(data, 'latitude', -90, 90)
+        && isOptionalNumber(data, 'longitude', -180, 180)
+        && isOptionalString(data, 'checkOutLocation', 120)
+        && isOptionalNumber(data, 'checkOutLatitude', -90, 90)
+        && isOptionalNumber(data, 'checkOutLongitude', -180, 180)
+        && isOptionalEnum(data, 'clockOutMethod', ['office', 'field'])
+        && isOptionalString(data, 'faultNote', 300)
+        && isOptionalEnum(data, 'approvalStatus', ['not_required', 'pending', 'approved', 'rejected'])
+        && isOptionalString(data, 'approvedBy', 120)
+        && isOptionalString(data, 'approvalComment', 300)
+        && isOptionalString(data, 'checkOutHash', 128)
+        && isOptionalString(data, 'checkOutTxHash', 66)
         && data.updatedAt is timestamp;
     }
 
@@ -309,12 +334,21 @@ service cloud.firestore {
 
       allow update: if isVerifiedUser()
         && isValidId(recordId)
-        && isValidAttendanceData(incoming())
+        && isValidAttendanceUpdate(incoming())
         && incoming().userId == existing().userId
-        && incoming().createdAt == existing().createdAt
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().updatedAt == request.time
         && (
-          isAdmin()
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'checkOut', 'status', 'dutyMode', 'totalBreakTime', 'overtime',
+              'breakStartTime', 'overtimeStartTime', 'location', 'latitude', 'longitude',
+              'checkOutLocation', 'checkOutLatitude', 'checkOutLongitude', 'clockOutMethod',
+              'faultNote', 'approvalStatus', 'approvedBy', 'approvalComment',
+              'checkOutHash', 'checkOutTxHash', 'updatedAt'
+            ])
+          )
           || (
             existing().userId == request.auth.uid
             && existing().status != 'out'
@@ -322,8 +356,12 @@ service cloud.firestore {
               'checkOut', 'status', 'totalBreakTime', 'overtime',
               'breakStartTime', 'overtimeStartTime', 'location', 'latitude', 'longitude',
               'checkOutLocation', 'checkOutLatitude', 'checkOutLongitude', 'clockOutMethod',
-              'faultNote', 'checkOutHash', 'checkOutTxHash', 'updatedAt'
+              'faultNote', 'approvalStatus', 'checkOutHash', 'checkOutTxHash', 'updatedAt'
             ])
+            && (
+              !incoming().diff(existing()).affectedKeys().hasAny(['approvalStatus'])
+              || incoming().approvalStatus == 'pending'
+            )
           )
           || (
             isPrivilegedStaff()

@@ -437,10 +437,21 @@ app.post("/api/attendance", requireAuth, async (req: AuthenticatedRequest, res) 
         : normalizedStatus === "emergency"
           ? "emergency_callout"
           : "office";
-    const parsedLat = typeof latitude === "number" && latitude >= -90 && latitude <= 90 ? latitude : null;
-    const parsedLng = typeof longitude === "number" && longitude >= -180 && longitude <= 180 ? longitude : null;
-    const normalizedApproval =
-      approvalStatus === "pending" && normalizedDutyMode === "emergency_callout" ? "pending" : "not_required";
+    const parsedLatRaw = typeof latitude === "string" && latitude.trim() !== "" ? Number(latitude) : latitude;
+    const parsedLngRaw = typeof longitude === "string" && longitude.trim() !== "" ? Number(longitude) : longitude;
+    const hasValidInPair =
+      typeof parsedLatRaw === "number" &&
+      Number.isFinite(parsedLatRaw) &&
+      parsedLatRaw >= -90 &&
+      parsedLatRaw <= 90 &&
+      typeof parsedLngRaw === "number" &&
+      Number.isFinite(parsedLngRaw) &&
+      parsedLngRaw >= -180 &&
+      parsedLngRaw <= 180;
+    const parsedLat = hasValidInPair ? Math.round(parsedLatRaw * 1_000_000) / 1_000_000 : null;
+    const parsedLng = hasValidInPair ? Math.round(parsedLngRaw * 1_000_000) / 1_000_000 : null;
+    // Keep field_work and emergency_callout Active during the shift; transition to Pending Approval on Field Clock-Out
+    const normalizedApproval = "not_required";
 
     const normalizedDate =
       typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
@@ -531,51 +542,84 @@ app.put("/api/attendance/:id", requireAuth, async (req: AuthenticatedRequest, re
     } = req.body ?? {};
 
     const allowedStatuses = ["in", "field_work", "emergency", "break", "overtime", "out", "present", "absent", "late", "leave"];
-    const parsedOutLat =
-      typeof checkOutLatitude === "number" && checkOutLatitude >= -90 && checkOutLatitude <= 90 ? checkOutLatitude : null;
-    const parsedOutLng =
-      typeof checkOutLongitude === "number" && checkOutLongitude >= -180 && checkOutLongitude <= 180
-        ? checkOutLongitude
-        : null;
+    const rawOutLat =
+      typeof checkOutLatitude === "string" && checkOutLatitude.trim() !== ""
+        ? Number(checkOutLatitude)
+        : checkOutLatitude;
+    const rawOutLng =
+      typeof checkOutLongitude === "string" && checkOutLongitude.trim() !== ""
+        ? Number(checkOutLongitude)
+        : checkOutLongitude;
+    const hasValidOutPair =
+      typeof rawOutLat === "number" &&
+      Number.isFinite(rawOutLat) &&
+      rawOutLat >= -90 &&
+      rawOutLat <= 90 &&
+      typeof rawOutLng === "number" &&
+      Number.isFinite(rawOutLng) &&
+      rawOutLng >= -180 &&
+      rawOutLng <= 180;
+    const parsedOutLat = hasValidOutPair ? Math.round(rawOutLat * 1_000_000) / 1_000_000 : null;
+    const parsedOutLng = hasValidOutPair ? Math.round(rawOutLng * 1_000_000) / 1_000_000 : null;
 
-    let checkOutHash: string | undefined;
-    let checkOutTxHash: string | null | undefined;
-    if (checkOut) {
-      const checkOutDate = new Date(checkOut);
-      if (!Number.isNaN(checkOutDate.getTime())) {
-        checkOutHash = computeIntegrityHash({
-          recordId,
-          userId: existing.userId,
-          checkOut: checkOutDate.toISOString(),
-          clockOutMethod: clockOutMethod === "field" ? "field" : "office",
-          checkOutLocation: checkOutLocation ? String(checkOutLocation).slice(0, 120) : null,
-          checkOutLatitude: parsedOutLat,
-          checkOutLongitude: parsedOutLng,
-        });
-        const anchorResult = await anchorAttendanceHash(checkOutHash);
-        checkOutTxHash = anchorResult.txHash;
+    let validatedCheckOutDate: Date | null | undefined;
+    if (checkOut !== undefined) {
+      if (checkOut === null || checkOut === "") {
+        validatedCheckOutDate = null;
+      } else {
+        const candidate = new Date(checkOut);
+        if (Number.isNaN(candidate.getTime())) {
+          res.status(400).json({ error: "Invalid check-out timestamp" });
+          return;
+        }
+        validatedCheckOutDate = candidate;
       }
     }
 
+    let checkOutHash: string | undefined;
+    let checkOutTxHash: string | null | undefined;
+    if (validatedCheckOutDate) {
+      checkOutHash = computeIntegrityHash({
+        recordId,
+        userId: existing.userId,
+        checkOut: validatedCheckOutDate.toISOString(),
+        clockOutMethod: clockOutMethod === "field" ? "field" : "office",
+        checkOutLocation: checkOutLocation ? String(checkOutLocation).trim().slice(0, 120) : null,
+        checkOutLatitude: parsedOutLat,
+        checkOutLongitude: parsedOutLng,
+      });
+      const anchorResult = await anchorAttendanceHash(checkOutHash);
+      checkOutTxHash = anchorResult.txHash;
+    }
+
     const updateData: Record<string, unknown> = {
-      ...(checkOut !== undefined ? { checkOut: checkOut ? new Date(checkOut) : null } : {}),
+      ...(validatedCheckOutDate !== undefined ? { checkOut: validatedCheckOutDate } : {}),
       ...(typeof status === "string" && allowedStatuses.includes(status) ? { status } : {}),
-      ...(totalBreakTime !== undefined ? { totalBreakTime: Number(totalBreakTime) || 0 } : {}),
-      ...(overtime !== undefined ? { overtime: Number(overtime) || 0 } : {}),
-      ...(breakStartTime !== undefined ? { breakStartTime: breakStartTime ? new Date(breakStartTime) : null } : {}),
-      ...(overtimeStartTime !== undefined ? { overtimeStartTime: overtimeStartTime ? new Date(overtimeStartTime) : null } : {}),
-      ...(location !== undefined ? { location: location ? String(location).slice(0, 120) : null } : {}),
-      ...(typeof latitude === "number" && latitude >= -90 && latitude <= 90 ? { latitude } : {}),
-      ...(typeof longitude === "number" && longitude >= -180 && longitude <= 180 ? { longitude } : {}),
-      ...(checkOutLocation !== undefined
-        ? { checkOutLocation: checkOutLocation ? String(checkOutLocation).slice(0, 120) : null }
+      ...(totalBreakTime !== undefined ? { totalBreakTime: Math.max(0, Math.round(Number(totalBreakTime) || 0)) } : {}),
+      ...(overtime !== undefined ? { overtime: Math.max(0, Math.round(Number(overtime) || 0)) } : {}),
+      ...(breakStartTime !== undefined
+        ? { breakStartTime: breakStartTime && !Number.isNaN(new Date(breakStartTime).getTime()) ? new Date(breakStartTime) : null }
         : {}),
-      ...(parsedOutLat !== null ? { checkOutLatitude: parsedOutLat } : {}),
-      ...(parsedOutLng !== null ? { checkOutLongitude: parsedOutLng } : {}),
+      ...(overtimeStartTime !== undefined
+        ? { overtimeStartTime: overtimeStartTime && !Number.isNaN(new Date(overtimeStartTime).getTime()) ? new Date(overtimeStartTime) : null }
+        : {}),
+      ...(location !== undefined ? { location: location ? String(location).trim().slice(0, 120) : null } : {}),
+      ...(typeof latitude === "number" && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90 ? { latitude } : {}),
+      ...(typeof longitude === "number" && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180 ? { longitude } : {}),
+      ...(checkOutLocation !== undefined
+        ? { checkOutLocation: checkOutLocation ? String(checkOutLocation).trim().slice(0, 120) : null }
+        : {}),
+      ...(checkOutLatitude !== undefined || checkOutLongitude !== undefined
+        ? { checkOutLatitude: parsedOutLat, checkOutLongitude: parsedOutLng }
+        : {}),
       ...(clockOutMethod === "field" || clockOutMethod === "office" ? { clockOutMethod } : {}),
-      ...(faultNote !== undefined ? { faultNote: faultNote ? String(faultNote).slice(0, 300) : null } : {}),
+      ...(faultNote !== undefined ? { faultNote: faultNote ? String(faultNote).trim().slice(0, 300) : null } : {}),
       ...(checkOutHash ? { checkOutHash, checkOutTxHash } : {}),
     };
+
+    if (validatedCheckOutDate && (clockOutMethod === "field" || approvalStatus === "pending")) {
+      updateData.approvalStatus = "pending";
+    }
 
     if (isPrivileged && (approvalStatus === "approved" || approvalStatus === "rejected")) {
       updateData.approvalStatus = approvalStatus;

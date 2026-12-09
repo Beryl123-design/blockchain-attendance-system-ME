@@ -34,9 +34,11 @@ import { AttendanceReport } from "@/components/attendance-report"
 import { AttendanceChart } from "@/components/attendance-chart"
 import { AnalyticsDashboard } from "@/components/analytics-dashboard"
 import { TimeTracking } from "@/components/time-tracking"
+import { AttendanceHistory } from "@/components/attendance-history"
 import { UserProfile } from "@/components/user-profile"
 import { IssuesList } from "@/components/issues-list"
 import { NotificationsPanel } from "@/components/notifications-panel"
+import { CybersecurityAwareness } from "@/components/cybersecurity-awareness"
 import { useAuth } from "@/components/auth-provider"
 import {
   getUsers,
@@ -325,7 +327,12 @@ export function HRDashboard() {
             </>
           )}
 
-          {activeTab === "time-tracking" && <TimeTracking employeeRole="hr" />}
+          {activeTab === "time-tracking" && (
+            <div className="space-y-6">
+              <TimeTracking employeeRole="hr" onAttendanceChange={loadData} />
+              <AttendanceHistory />
+            </div>
+          )}
           {activeTab === "employees" && <UsersList />}
           {activeTab === "add-employee" && <AddUserForm />}
           {activeTab === "leave" && <LeaveManagement userRole="hr" />}
@@ -421,6 +428,7 @@ export function HRDashboard() {
           </Table>
         </DialogContent>
       </Dialog>
+      <CybersecurityAwareness />
     </div>
   )
 }

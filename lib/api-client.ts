@@ -62,6 +62,8 @@ export type AttendanceApprovalStatus = "not_required" | "pending" | "approved" |
 export interface SchedulePolicy {
   workStartTime: string
   workEndTime: string
+  breakStartTime?: string
+  breakEndTime?: string
   lateThreshold: string
   gracePeriod: string
   requireEmergencyApproval: boolean
@@ -70,6 +72,8 @@ export interface SchedulePolicy {
 export const DEFAULT_SCHEDULE_POLICY: SchedulePolicy = {
   workStartTime: "08:00",
   workEndTime: "17:00",
+  breakStartTime: "12:00",
+  breakEndTime: "13:00",
   lateThreshold: "15",
   gracePeriod: "5",
   requireEmergencyApproval: true,
@@ -544,10 +548,35 @@ function normalizeAttendanceDoc(id: string, data: Record<string, any>): Attendan
   }
 }
 
-function clampCoord(val: number | null | undefined, min: number, max: number): number | null {
-  if (typeof val !== "number" || !Number.isFinite(val)) return null
-  if (val < min || val > max) return null
-  return Math.round(val * 1_000_000) / 1_000_000
+function clampCoord(val: number | string | null | undefined, min: number, max: number): number | null {
+  if (val === null || val === undefined || val === "") return null
+  const num = typeof val === "string" ? Number(val.trim()) : val
+  if (typeof num !== "number" || !Number.isFinite(num)) return null
+  if (num < min || num > max) return null
+  return Math.round(num * 1_000_000) / 1_000_000
+}
+
+function normalizeCoordinatePair(
+  lat: number | string | null | undefined,
+  lng: number | string | null | undefined,
+): { lat: number | null; lng: number | null } {
+  const cleanLat = clampCoord(lat, -90, 90)
+  const cleanLng = clampCoord(lng, -180, 180)
+  if (cleanLat === null || cleanLng === null) {
+    return { lat: null, lng: null }
+  }
+  return { lat: cleanLat, lng: cleanLng }
+}
+
+function normalizeIsoTimestamp(value: string | null | undefined, fallback?: string): string | null {
+  if (value === null || value === undefined || value === "") {
+    return fallback ?? null
+  }
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) {
+    return fallback ?? null
+  }
+  return parsed.toISOString()
 }
 
 async function anchorHashToSepolia(recordHash: string): Promise<string | null> {
@@ -664,27 +693,43 @@ export async function recordAttendance(attendanceData: {
   if (attendanceData.id) {
     const path = `attendance/${attendanceData.id}`
     const updates: Record<string, unknown> = { updatedAt: serverTimestamp() }
-    if (attendanceData.checkOut !== undefined) updates.checkOut = attendanceData.checkOut
+
+    const normalizedCheckOut =
+      attendanceData.checkOut !== undefined
+        ? normalizeIsoTimestamp(attendanceData.checkOut, attendanceData.checkOut ? new Date().toISOString() : undefined)
+        : undefined
+    if (normalizedCheckOut !== undefined) {
+      updates.checkOut = normalizedCheckOut
+    }
+
     if (attendanceData.status !== undefined) updates.status = attendanceData.status
     if (attendanceData.totalBreakTime !== undefined)
-      updates.totalBreakTime = Math.max(0, Math.min(86400, Number(attendanceData.totalBreakTime) || 0))
+      updates.totalBreakTime = Math.max(0, Math.min(604800, Math.round(Number(attendanceData.totalBreakTime) || 0)))
     if (attendanceData.overtime !== undefined)
-      updates.overtime = Math.max(0, Math.min(86400, Number(attendanceData.overtime) || 0))
-    if (attendanceData.breakStartTime !== undefined) updates.breakStartTime = attendanceData.breakStartTime
-    if (attendanceData.overtimeStartTime !== undefined) updates.overtimeStartTime = attendanceData.overtimeStartTime
+      updates.overtime = Math.max(0, Math.min(604800, Math.round(Number(attendanceData.overtime) || 0)))
+    if (attendanceData.breakStartTime !== undefined) {
+      updates.breakStartTime = normalizeIsoTimestamp(attendanceData.breakStartTime)
+    }
+    if (attendanceData.overtimeStartTime !== undefined) {
+      updates.overtimeStartTime = normalizeIsoTimestamp(attendanceData.overtimeStartTime)
+    }
     if (attendanceData.location !== undefined) {
-      updates.location = attendanceData.location ? attendanceData.location.slice(0, 120) : null
+      const trimmed = attendanceData.location?.trim() || ""
+      updates.location = trimmed ? trimmed.slice(0, 120) : null
     }
-    if (attendanceData.latitude !== undefined) updates.latitude = clampCoord(attendanceData.latitude, -90, 90)
-    if (attendanceData.longitude !== undefined) updates.longitude = clampCoord(attendanceData.longitude, -180, 180)
+    if (attendanceData.latitude !== undefined || attendanceData.longitude !== undefined) {
+      const pair = normalizeCoordinatePair(attendanceData.latitude, attendanceData.longitude)
+      updates.latitude = pair.lat
+      updates.longitude = pair.lng
+    }
     if (attendanceData.checkOutLocation !== undefined) {
-      updates.checkOutLocation = attendanceData.checkOutLocation ? attendanceData.checkOutLocation.slice(0, 120) : null
+      const trimmed = attendanceData.checkOutLocation?.trim() || ""
+      updates.checkOutLocation = trimmed ? trimmed.slice(0, 120) : null
     }
-    if (attendanceData.checkOutLatitude !== undefined) {
-      updates.checkOutLatitude = clampCoord(attendanceData.checkOutLatitude, -90, 90)
-    }
-    if (attendanceData.checkOutLongitude !== undefined) {
-      updates.checkOutLongitude = clampCoord(attendanceData.checkOutLongitude, -180, 180)
+    if (attendanceData.checkOutLatitude !== undefined || attendanceData.checkOutLongitude !== undefined) {
+      const outPair = normalizeCoordinatePair(attendanceData.checkOutLatitude, attendanceData.checkOutLongitude)
+      updates.checkOutLatitude = outPair.lat
+      updates.checkOutLongitude = outPair.lng
     }
     if (attendanceData.clockOutMethod !== undefined) {
       updates.clockOutMethod =
@@ -693,15 +738,23 @@ export async function recordAttendance(attendanceData: {
           : null
     }
     if (attendanceData.faultNote !== undefined) {
-      updates.faultNote = attendanceData.faultNote ? attendanceData.faultNote.slice(0, 300) : null
+      const trimmed = attendanceData.faultNote?.trim() || ""
+      updates.faultNote = trimmed ? trimmed.slice(0, 300) : null
     }
 
-    // Anchor check-out (including field coordinates) on Ethereum Sepolia when closing a shift
-    if (attendanceData.checkOut) {
+    // Move record into Pending Approval once the worker completes Field Clock-Out
+    if (normalizedCheckOut && (updates.clockOutMethod === "field" || attendanceData.approvalStatus === "pending")) {
+      updates.approvalStatus = "pending"
+    } else if (attendanceData.approvalStatus === "pending") {
+      updates.approvalStatus = "pending"
+    }
+
+    // Anchor check-out timestamp and field GPS coordinates on Ethereum Sepolia when closing a shift
+    if (normalizedCheckOut) {
       const checkOutHash = await computeRecordHash({
         recordId: attendanceData.id,
         userId: uid,
-        checkOut: attendanceData.checkOut,
+        checkOut: normalizedCheckOut,
         clockOutMethod: updates.clockOutMethod || "office",
         checkOutLocation: updates.checkOutLocation || null,
         checkOutLatitude: updates.checkOutLatitude ?? null,
@@ -726,8 +779,11 @@ export async function recordAttendance(attendanceData: {
 
   const recordId = makeSafeId("att")
   const path = `attendance/${recordId}`
-  const checkInIso = attendanceData.checkIn || new Date().toISOString()
-  const dateStr = attendanceData.date || checkInIso.split("T")[0]
+  const checkInIso = normalizeIsoTimestamp(attendanceData.checkIn, new Date().toISOString()) || new Date().toISOString()
+  const dateStr =
+    attendanceData.date && /^\d{4}-\d{2}-\d{2}$/.test(attendanceData.date)
+      ? attendanceData.date
+      : checkInIso.split("T")[0]
   const targetUserId = attendanceData.userId || uid
   const dutyMode: AttendanceDutyMode =
     attendanceData.dutyMode ||
@@ -739,12 +795,14 @@ export async function recordAttendance(attendanceData: {
   const status: AttendanceRecord["status"] =
     attendanceData.status ||
     (dutyMode === "field_work" ? "field_work" : dutyMode === "emergency_callout" ? "emergency" : "in")
-  const cleanLocation = attendanceData.location ? attendanceData.location.slice(0, 120) : null
-  const cleanLat = clampCoord(attendanceData.latitude, -90, 90)
-  const cleanLng = clampCoord(attendanceData.longitude, -180, 180)
-  const cleanFaultNote = attendanceData.faultNote ? attendanceData.faultNote.slice(0, 300) : null
-  const approvalStatus: AttendanceApprovalStatus =
-    attendanceData.approvalStatus === "pending" && dutyMode === "emergency_callout" ? "pending" : "not_required"
+  const trimmedLocation = attendanceData.location?.trim() || ""
+  const cleanLocation = trimmedLocation ? trimmedLocation.slice(0, 120) : null
+  const inPair = normalizeCoordinatePair(attendanceData.latitude, attendanceData.longitude)
+  const trimmedFaultNote = attendanceData.faultNote?.trim() || ""
+  const cleanFaultNote = trimmedFaultNote ? trimmedFaultNote.slice(0, 300) : null
+
+  // Shifts stay Active during the workday and move into Pending Approval upon Field Clock-Out
+  const approvalStatus: AttendanceApprovalStatus = "not_required"
 
   const integrityHash = await computeRecordHash({
     userId: targetUserId,
@@ -752,8 +810,8 @@ export async function recordAttendance(attendanceData: {
     checkIn: checkInIso,
     dutyMode,
     location: cleanLocation,
-    latitude: cleanLat,
-    longitude: cleanLng,
+    latitude: inPair.lat,
+    longitude: inPair.lng,
   })
 
   const txHash = await anchorHashToSepolia(integrityHash)
@@ -765,16 +823,16 @@ export async function recordAttendance(attendanceData: {
     department: (attendanceData.department || "General").slice(0, 80),
     date: dateStr,
     checkIn: checkInIso,
-    checkOut: attendanceData.checkOut ?? null,
+    checkOut: normalizeIsoTimestamp(attendanceData.checkOut),
     status,
     dutyMode,
-    totalBreakTime: Math.max(0, Math.min(86400, Number(attendanceData.totalBreakTime) || 0)),
-    overtime: Math.max(0, Math.min(86400, Number(attendanceData.overtime) || 0)),
-    breakStartTime: attendanceData.breakStartTime ?? null,
-    overtimeStartTime: attendanceData.overtimeStartTime ?? null,
+    totalBreakTime: Math.max(0, Math.min(604800, Math.round(Number(attendanceData.totalBreakTime) || 0))),
+    overtime: Math.max(0, Math.min(604800, Math.round(Number(attendanceData.overtime) || 0))),
+    breakStartTime: normalizeIsoTimestamp(attendanceData.breakStartTime),
+    overtimeStartTime: normalizeIsoTimestamp(attendanceData.overtimeStartTime),
     location: cleanLocation,
-    latitude: cleanLat,
-    longitude: cleanLng,
+    latitude: inPair.lat,
+    longitude: inPair.lng,
     checkOutLocation: null,
     checkOutLatitude: null,
     checkOutLongitude: null,
@@ -800,7 +858,7 @@ export async function recordAttendance(attendanceData: {
   }
 }
 
-export async function reviewEmergencyCallout(
+export async function reviewAttendanceApproval(
   recordId: string,
   decision: "approved" | "rejected",
   comment: string,
@@ -832,6 +890,8 @@ export async function reviewEmergencyCallout(
     handleFirestoreError(error, OperationType.UPDATE, path)
   }
 }
+
+export const reviewEmergencyCallout = reviewAttendanceApproval
 
 // --- Leave Applications ---
 

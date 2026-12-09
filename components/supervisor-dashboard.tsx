@@ -12,7 +12,6 @@ import { Label } from "@/components/ui/label"
 import { toast } from "@/components/ui/use-toast"
 import {
   LayoutDashboard,
-  Clock,
   Users,
   Calendar,
   FileText,
@@ -24,17 +23,19 @@ import {
   RefreshCw,
   Eye,
   Save,
-  Zap,
   MapPin,
+  Compass,
 } from "lucide-react"
 import { TimeTracking } from "@/components/time-tracking"
 import { AttendanceHistory } from "@/components/attendance-history"
+import { RecentShiftsStrip } from "@/components/recent-shifts-strip"
 import { LeaveManagement } from "@/components/leave-management"
-import { EmergencyApprovals } from "@/components/emergency-approvals"
+import { SupervisorFieldInspector } from "@/components/supervisor-field-inspector"
 import { AttendanceReport } from "@/components/attendance-report"
 import { UserProfile } from "@/components/user-profile"
 import { ReportIssueForm } from "@/components/report-issue-form"
 import { NotificationsPanel } from "@/components/notifications-panel"
+import { CybersecurityAwareness } from "@/components/cybersecurity-awareness"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useAuth } from "@/components/auth-provider"
 import {
@@ -67,6 +68,7 @@ export function SupervisorDashboard() {
   const [activeTab, setActiveTab] = useState("dashboard")
   const [teamMembers, setTeamMembers] = useState<AppUser[]>([])
   const [todayTeamAttendance, setTodayTeamAttendance] = useState<AttendanceRecord[]>([])
+  const [myAttendanceRecords, setMyAttendanceRecords] = useState<AttendanceRecord[]>([])
   const [pendingCalloutsCount, setPendingCalloutsCount] = useState(0)
   const [recentActivities, setRecentActivities] = useState<AuditLogRecord[]>([])
   const [settings, setSettings] = useState<SupervisorSettings>(DEFAULT_SUPERVISOR_SETTINGS)
@@ -93,10 +95,13 @@ export function SupervisorDashboard() {
         : []
       setTeamMembers(sameDept.length > 0 ? sameDept : otherUsers)
       setTodayTeamAttendance(attRes.records)
+      setMyAttendanceRecords(
+        allAttRes.records.filter((r) => r.userId === profile.uid || r.userId === profile.id),
+      )
       setPendingCalloutsCount(
         allAttRes.records.filter(
           (r) =>
-            (r.dutyMode === "emergency_callout" || r.status === "emergency") &&
+            (Boolean(r.checkOut) || r.status === "out") &&
             r.approvalStatus === "pending" &&
             (!profile.department || r.department.toLowerCase() === profile.department.toLowerCase()),
         ).length,
@@ -180,9 +185,8 @@ export function SupervisorDashboard() {
 
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { id: "time-tracking", label: "Time Tracking", icon: Clock },
     { id: "team", label: "My Team", icon: Users },
-    { id: "callouts", label: pendingCalloutsCount > 0 ? `Emergency Approvals (${pendingCalloutsCount})` : "Emergency Approvals", icon: Zap },
+    { id: "callouts", label: pendingCalloutsCount > 0 ? `Field GPS Inspector (${pendingCalloutsCount})` : "Field GPS Inspector", icon: Compass },
     { id: "history", label: "Attendance History", icon: History },
     { id: "leave", label: "Leave Approvals", icon: Calendar },
     { id: "reports", label: "Reports", icon: FileText },
@@ -284,15 +288,15 @@ export function SupervisorDashboard() {
             <>
               {pendingCalloutsCount > 0 && (
                 <Alert className="border-amber-200 bg-amber-50">
-                  <Zap className="h-4 w-4 text-amber-600" />
+                  <MapPin className="h-4 w-4 text-amber-600" />
                   <AlertDescription className="flex items-center justify-between text-amber-900">
                     <span>
                       {pendingCalloutsCount === 1
-                        ? "1 emergency call-out shift is awaiting supervisor approval."
-                        : `${pendingCalloutsCount} emergency call-out shifts are awaiting supervisor approval.`}
+                        ? "1 completed field clock-out is ready for end-of-day GPS and timeframe review."
+                        : `${pendingCalloutsCount} completed field clock-outs are ready for end-of-day GPS and timeframe review.`}
                     </span>
                     <Button variant="outline" size="sm" onClick={() => setActiveTab("callouts")}>
-                      Review Call-Outs
+                      Open Field Inspector
                     </Button>
                   </AlertDescription>
                 </Alert>
@@ -334,7 +338,7 @@ export function SupervisorDashboard() {
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="lg:col-span-2">
-                  <TimeTracking employeeRole="supervisor" />
+                  <TimeTracking employeeRole="supervisor" onAttendanceChange={loadData} />
                 </div>
 
                 <Card>
@@ -366,6 +370,11 @@ export function SupervisorDashboard() {
                   </CardContent>
                 </Card>
               </div>
+
+              <RecentShiftsStrip
+                records={myAttendanceRecords}
+                onViewFullHistory={() => setActiveTab("history")}
+              />
             </>
           )}
 
@@ -456,9 +465,8 @@ export function SupervisorDashboard() {
           )}
 
           {activeTab === "callouts" && (
-            <EmergencyApprovals departmentFilter={userDepartment} onReviewed={() => void loadData()} />
+            <SupervisorFieldInspector departmentFilter={userDepartment} onReviewed={() => void loadData()} />
           )}
-          {activeTab === "time-tracking" && <TimeTracking employeeRole="supervisor" />}
           {activeTab === "history" && <AttendanceHistory />}
           {activeTab === "leave" && <LeaveManagement userRole="supervisor" department={userDepartment} />}
           {activeTab === "reports" && <AttendanceReport />}
@@ -511,6 +519,7 @@ export function SupervisorDashboard() {
           )}
         </main>
       </div>
+      <CybersecurityAwareness />
     </div>
   )
 }
