@@ -1,5 +1,15 @@
-import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app"
-import { getAuth, GoogleAuthProvider, type Auth } from "firebase/auth"
+import { initializeApp, getApps, deleteApp, type FirebaseApp } from "firebase/app"
+import {
+  getAuth,
+  initializeAuth,
+  inMemoryPersistence,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  signOut,
+  deleteUser as deleteFirebaseAuthUser,
+  GoogleAuthProvider,
+  type Auth,
+} from "firebase/auth"
 import { getFirestore, doc, getDocFromServer, type Firestore } from "firebase/firestore"
 import firebaseConfig from "../firebase-applet-config.json"
 
@@ -10,7 +20,8 @@ let cachedGoogleProvider: GoogleAuthProvider | null = null
 
 export function getFirebaseApp(): FirebaseApp {
   if (!cachedApp) {
-    cachedApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig)
+    const defaultApp = getApps().find((app) => app.name === "[DEFAULT]")
+    cachedApp = defaultApp ?? initializeApp(firebaseConfig)
   }
   return cachedApp
 }
@@ -34,6 +45,79 @@ export function getGoogleProvider(): GoogleAuthProvider {
     cachedGoogleProvider = new GoogleAuthProvider()
   }
   return cachedGoogleProvider
+}
+
+export interface ProvisionedAuthAccount {
+  uid: string
+  rollback: () => Promise<void>
+  cleanup: () => Promise<void>
+}
+
+function formatProvisionAuthError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error)
+  if (raw.includes("auth/email-already-in-use")) {
+    return "An account with this email already exists in Firebase Authentication. If this person already has a login, update their role in User Management or have them use Forgot password."
+  }
+  if (raw.includes("auth/weak-password")) {
+    return "Temporary password is too weak. Please use at least 8 characters."
+  }
+  if (raw.includes("auth/operation-not-allowed")) {
+    return "Email/Password sign-in is not enabled in Firebase Console yet. Enable it under Authentication → Sign-in method → Email/Password."
+  }
+  if (raw.includes("auth/invalid-email")) {
+    return "Please enter a valid email address."
+  }
+  return raw || "Could not create login credentials."
+}
+
+/**
+ * Creates a Firebase Email/Password Auth account using a temporary secondary FirebaseApp
+ * with in-memory persistence so the currently signed-in Admin/HR session is never affected.
+ */
+export async function provisionEmailPasswordAccount(
+  email: string,
+  password: string,
+  displayName: string,
+): Promise<ProvisionedAuthAccount> {
+  const appName = `user-provisioner-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const secondaryApp = initializeApp(firebaseConfig, appName)
+  const secondaryAuth = initializeAuth(secondaryApp, {
+    persistence: inMemoryPersistence,
+  })
+
+  let cleanedUp = false
+  const cleanup = async () => {
+    if (cleanedUp) return
+    cleanedUp = true
+    await signOut(secondaryAuth).catch(() => {})
+    await deleteApp(secondaryApp).catch(() => {})
+  }
+
+  try {
+    const credential = await createUserWithEmailAndPassword(
+      secondaryAuth,
+      email.trim().toLowerCase(),
+      password,
+    )
+    const trimmedName = displayName.trim().slice(0, 120)
+    if (trimmedName) {
+      await updateProfile(credential.user, { displayName: trimmedName }).catch(() => {})
+    }
+
+    const rollback = async () => {
+      await deleteFirebaseAuthUser(credential.user).catch(() => {})
+      await cleanup()
+    }
+
+    return {
+      uid: credential.user.uid,
+      rollback,
+      cleanup,
+    }
+  } catch (error) {
+    await cleanup()
+    throw new Error(formatProvisionAuthError(error))
+  }
 }
 
 export enum OperationType {

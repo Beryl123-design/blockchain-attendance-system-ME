@@ -1,15 +1,43 @@
 "use client"
 
 import { useEffect } from "react"
+import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
-import { AdminDashboard } from "@/components/admin-dashboard"
-import { AdminRoleMonitor } from "@/components/admin-role-monitor"
-import { EmployeeDashboard } from "@/components/employee-dashboard"
-import { HRDashboard } from "@/components/hr-dashboard"
-import { SupervisorDashboard } from "@/components/supervisor-dashboard"
 import { useAuth } from "@/components/auth-provider"
-import type { AppUser } from "@/lib/api-client"
+import { isExpressMode, type AppUser } from "@/lib/api-client"
 import { Button } from "@/components/ui/button"
+
+function DashboardLoadingFallback() {
+  return (
+    <div className="flex min-h-[60vh] items-center justify-center bg-light-gray">
+      <div className="text-center">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-steel-blue border-t-transparent mx-auto mb-3" />
+        <p className="text-sm text-navy font-medium">Loading dashboard view...</p>
+      </div>
+    </div>
+  )
+}
+
+const AdminDashboard = dynamic(
+  () => import("@/components/admin-dashboard").then((mod) => mod.AdminDashboard),
+  { ssr: false, loading: DashboardLoadingFallback },
+)
+const AdminRoleMonitor = dynamic(
+  () => import("@/components/admin-role-monitor").then((mod) => mod.AdminRoleMonitor),
+  { ssr: false, loading: DashboardLoadingFallback },
+)
+const EmployeeDashboard = dynamic(
+  () => import("@/components/employee-dashboard").then((mod) => mod.EmployeeDashboard),
+  { ssr: false, loading: DashboardLoadingFallback },
+)
+const HRDashboard = dynamic(
+  () => import("@/components/hr-dashboard").then((mod) => mod.HRDashboard),
+  { ssr: false, loading: DashboardLoadingFallback },
+)
+const SupervisorDashboard = dynamic(
+  () => import("@/components/supervisor-dashboard").then((mod) => mod.SupervisorDashboard),
+  { ssr: false, loading: DashboardLoadingFallback },
+)
 
 const ROLES: { value: AppUser["role"]; label: string }[] = [
   { value: "admin", label: "Admin" },
@@ -24,7 +52,11 @@ export default function DashboardWrapper() {
 
   useEffect(() => {
     if (authReady && !loading && !firebaseUser && !profile) {
-      router.replace("/")
+      if (isExpressMode()) {
+        router.replace("/")
+      } else if (typeof window !== "undefined") {
+        window.location.replace("/")
+      }
     }
   }, [authReady, loading, firebaseUser, profile, router])
 

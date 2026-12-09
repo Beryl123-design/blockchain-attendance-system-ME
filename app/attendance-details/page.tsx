@@ -1,15 +1,11 @@
 "use client"
 
 import { useEffect } from "react"
-import { useRouter } from "next/navigation"
 
 export default function AttendanceDetailsPage() {
-  const router = useRouter()
-
   useEffect(() => {
-    // Redirect to dashboard since we're now using a dialog
-    router.push("/dashboard")
-  }, [router])
+    window.location.replace("/dashboard")
+  }, [])
 
   return (
     <div className="flex min-h-screen items-center justify-center">

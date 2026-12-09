@@ -15,7 +15,13 @@ import {
   type Timestamp,
 } from "firebase/firestore"
 import type { User as FirebaseUser } from "firebase/auth"
-import { getFirebaseDb, getFirebaseAuth, OperationType, handleFirestoreError } from "@/lib/firebase"
+import {
+  getFirebaseDb,
+  getFirebaseAuth,
+  provisionEmailPasswordAccount,
+  OperationType,
+  handleFirestoreError,
+} from "@/lib/firebase"
 
 // Transport mode: "express" routes to /api/express/* -> Express + Prisma; default is live Firestore
 const API_MODE = process.env.NEXT_PUBLIC_API_MODE === "express" ? "express" : "firestore"
@@ -305,7 +311,10 @@ export async function logout(): Promise<void> {
 
 const inFlightProfileSyncs = new Map<string, Promise<AppUser>>()
 
-export async function syncCurrentUserProfile(firebaseUser: FirebaseUser): Promise<AppUser> {
+export async function syncCurrentUserProfile(
+  firebaseUser: FirebaseUser,
+  initialProfile?: { name?: string; department?: string; jobTitle?: string },
+): Promise<AppUser> {
   const uid = firebaseUser.uid
   const existingPromise = inFlightProfileSyncs.get(uid)
   if (existingPromise) {
@@ -318,7 +327,8 @@ export async function syncCurrentUserProfile(firebaseUser: FirebaseUser): Promis
     const ref = doc(db, "users", uid)
     const email = (firebaseUser.email || `${uid}@users.local`).trim().toLowerCase().slice(0, 200)
     const displayName =
-      (firebaseUser.displayName || email.split("@")[0] || "Staff Member").trim().slice(0, 120) || "Staff Member"
+      (initialProfile?.name || firebaseUser.displayName || email.split("@")[0] || "Staff Member").trim().slice(0, 120) ||
+      "Staff Member"
 
     try {
       const existingSnap = await getDoc(ref)
@@ -419,8 +429,8 @@ export async function syncCurrentUserProfile(firebaseUser: FirebaseUser): Promis
         email,
         name: displayName,
         role: defaultRole,
-        department: isBootstrappedAdmin ? "Administration" : "General",
-        jobTitle: isBootstrappedAdmin ? "System Administrator" : "Staff",
+        department: (initialProfile?.department?.trim() || (isBootstrappedAdmin ? "Administration" : "General")).slice(0, 80),
+        jobTitle: (initialProfile?.jobTitle?.trim() || (isBootstrappedAdmin ? "System Administrator" : "Staff")).slice(0, 80),
         status: "Active",
         ethereumAddress: "",
         phoneNumber: "",
@@ -514,43 +524,72 @@ export async function createUser(userData: {
 
   const db = getFirebaseDb()
   const normalizedEmail = userData.email.trim().toLowerCase().slice(0, 200)
+  const trimmedName = userData.name.trim().slice(0, 120)
+  const trimmedDepartment = (userData.department || "General").trim().slice(0, 80)
+  const trimmedJobTitle = (userData.jobTitle || "Staff").trim().slice(0, 80)
+  const trimmedPassword = (userData.password || "").trim()
   const allowedRole = (["employee", "supervisor", "hr", "admin"].includes(userData.role)
     ? userData.role
     : "employee") as AppUser["role"]
+  const allowedStatus = userData.status === "Inactive" ? "Inactive" : "Active"
 
-  // If an account with this email already exists in Firestore (e.g. they already signed in with Google),
-  // update their existing record in place instead of creating a duplicate placeholder.
+  if (trimmedPassword && trimmedPassword.length < 8) {
+    throw new Error("Temporary password must be at least 8 characters long.")
+  }
+
+  // Check if a Firestore record with this email already exists.
+  let legacyPlaceholderId: string | null = null
   try {
     const existingByEmail = await getDocs(
       query(collection(db, "users"), where("email", "==", normalizedEmail), limit(5)),
     )
     if (!existingByEmail.empty) {
-      const targetDoc =
-        existingByEmail.docs.find((d) => !d.id.startsWith("usr_")) || existingByEmail.docs[0]
-      return await updateUser(targetDoc.id, {
-        name: userData.name.trim().slice(0, 120),
-        email: normalizedEmail,
-        role: allowedRole,
-        department: (userData.department || "General").trim().slice(0, 80),
-        jobTitle: (userData.jobTitle || "Staff").trim().slice(0, 80),
-        status: userData.status === "Inactive" ? "Inactive" : "Active",
-      })
+      const realAuthDoc = existingByEmail.docs.find((d) => !d.id.startsWith("usr_"))
+      if (realAuthDoc) {
+        return await updateUser(realAuthDoc.id, {
+          name: trimmedName,
+          email: normalizedEmail,
+          role: allowedRole,
+          department: trimmedDepartment,
+          jobTitle: trimmedJobTitle,
+          status: allowedStatus,
+        })
+      }
+      // Only a legacy usr_ placeholder exists. If no password was supplied, update it in place.
+      if (!trimmedPassword) {
+        return await updateUser(existingByEmail.docs[0].id, {
+          name: trimmedName,
+          email: normalizedEmail,
+          role: allowedRole,
+          department: trimmedDepartment,
+          jobTitle: trimmedJobTitle,
+          status: allowedStatus,
+        })
+      }
+      // If a temporary password IS supplied, we will upgrade this legacy placeholder to a real Auth UID doc.
+      legacyPlaceholderId = existingByEmail.docs[0].id
     }
   } catch (lookupError) {
     console.warn("Existing user email check skipped:", lookupError)
   }
 
-  const newUid = makeSafeId("usr")
+  // Provision real Firebase Auth login using an isolated secondary app when a temporary password is provided
+  let provisioned: Awaited<ReturnType<typeof provisionEmailPasswordAccount>> | null = null
+  if (trimmedPassword) {
+    provisioned = await provisionEmailPasswordAccount(normalizedEmail, trimmedPassword, trimmedName)
+  }
+
+  const newUid = provisioned ? provisioned.uid : makeSafeId("usr")
   const path = `users/${newUid}`
 
   const payload = {
     uid: newUid,
     email: normalizedEmail,
-    name: userData.name.trim().slice(0, 120),
+    name: trimmedName,
     role: allowedRole,
-    department: (userData.department || "General").trim().slice(0, 80),
-    jobTitle: (userData.jobTitle || "Staff").trim().slice(0, 80),
-    status: userData.status === "Inactive" ? "Inactive" : "Active",
+    department: trimmedDepartment,
+    jobTitle: trimmedJobTitle,
+    status: allowedStatus,
     ethereumAddress: "",
     phoneNumber: "",
     address: "",
@@ -562,9 +601,23 @@ export async function createUser(userData: {
 
   try {
     await setDoc(doc(db, "users", newUid), payload)
-    return normalizeUserDoc(newUid, { ...payload, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
+    if (legacyPlaceholderId && legacyPlaceholderId !== newUid) {
+      await deleteDoc(doc(db, "users", legacyPlaceholderId)).catch(() => {})
+    }
+    return normalizeUserDoc(newUid, {
+      ...payload,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
   } catch (error) {
+    if (provisioned) {
+      await provisioned.rollback()
+    }
     handleFirestoreError(error, OperationType.CREATE, path)
+  } finally {
+    if (provisioned) {
+      await provisioned.cleanup()
+    }
   }
 }
 
