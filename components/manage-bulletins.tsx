@@ -224,7 +224,7 @@ export function ManageBulletins() {
     <Card className="border-slate-200 shadow-none">
       <CardHeader className="flex flex-row items-center justify-between border-b border-slate-100 pb-4">
         <div>
-          <CardTitle className="text-navy">Security Tips &amp; Bulletins</CardTitle>
+          <CardTitle className="text-navy">Security Tips</CardTitle>
           <CardDescription>
             Manage live cybersecurity tips shown in the floating Security Tip pop-up card on Employee, Supervisor, and
             HR dashboards.

@@ -84,7 +84,7 @@ export default function AdminDashboardPage() {
                 </Button>
                 <Button variant={activeTab === "bulletins" ? "secondary" : "ghost"} className="w-full justify-start" onClick={() => setActiveTab("bulletins")}>
                   <ClipboardList className="mr-2 h-4 w-4" />
-                  Bulletins
+                  Security Tips
                 </Button>
               </div>
             </nav>
@@ -98,7 +98,7 @@ export default function AdminDashboardPage() {
                 {activeTab === "attendance" && "Attendance Reports"}
                 {activeTab === "leave" && "Leave Management"}
                 {activeTab === "issues" && "Issues List"}
-                {activeTab === "bulletins" && "Manage Bulletins"}
+                {activeTab === "bulletins" && "Security Tips"}
               </h1>
             </div>
 

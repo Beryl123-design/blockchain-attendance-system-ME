@@ -9,7 +9,6 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
-  serverExternalPackages: ["ethers"],
   experimental: {
     optimizePackageImports: ["lucide-react", "recharts", "date-fns"],
   },

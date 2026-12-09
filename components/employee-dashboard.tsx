@@ -480,7 +480,7 @@ export function EmployeeDashboard() {
                 <div className="flex items-center justify-between">
                   <div>
                     <Label>Email Notifications</Label>
-                    <p className="text-xs text-muted-foreground">Receive updates for leave decisions and bulletins</p>
+                    <p className="text-xs text-muted-foreground">Receive updates for leave decisions and shift approvals</p>
                   </div>
                   <Switch
                     checked={userSettings.emailNotifications}
