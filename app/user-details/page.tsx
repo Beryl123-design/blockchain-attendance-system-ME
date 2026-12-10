@@ -39,6 +39,20 @@ function UserDetailsContent() {
         if (!target && profile) {
           target = profile
         }
+
+        if (
+          target &&
+          profile?.role === "supervisor" &&
+          target.uid !== profile.uid &&
+          target.id !== profile.id
+        ) {
+          const sameDept =
+            Boolean(profile.department) &&
+            target.department.trim().toLowerCase() === profile.department.trim().toLowerCase()
+          if (!sameDept || target.role === "admin" || target.role === "hr") {
+            target = null
+          }
+        }
         setUserData(target)
 
         if (target) {

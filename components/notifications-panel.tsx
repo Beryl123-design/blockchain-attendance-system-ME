@@ -1,12 +1,12 @@
 "use client"
 
-import { Bell, Calendar, MapPin, AlertTriangle, Check, CheckCircle2 } from "lucide-react"
+import { Bell, Calendar, MapPin, AlertTriangle, Check, CheckCircle2, ArrowRight } from "lucide-react"
 import { useState, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { getAttendanceRecords, getLeaveApplications, getIssues } from "@/lib/api-client"
+import { getAttendanceRecords, getLeaveApplications, getIssues, getUsers, type AppUser } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
 
 interface NotificationItem {
@@ -19,7 +19,11 @@ interface NotificationItem {
   badge: string
 }
 
-export function NotificationsPanel() {
+interface NotificationsPanelProps {
+  onNavigate?: (category: "field" | "leave" | "issue") => void
+}
+
+export function NotificationsPanel({ onNavigate }: NotificationsPanelProps = {}) {
   const { authReady, profile } = useAuth()
   const [items, setItems] = useState<NotificationItem[]>([])
   const [readIds, setReadIds] = useState<Set<string>>(new Set())
@@ -28,26 +32,54 @@ export function NotificationsPanel() {
   const loadNotifications = useCallback(async () => {
     if (!authReady || !profile) return
     const isPrivileged = ["admin", "hr", "supervisor"].includes(profile.role)
+    const isSupervisor = profile.role === "supervisor"
+    const supervisorDept = (profile.department || "").trim().toLowerCase()
     const nextItems: NotificationItem[] = []
 
     try {
-      const [attendanceRes, leaveRes, issueRes] = await Promise.all([
+      const [attendanceRes, leaveRes, issueRes, usersList] = await Promise.all([
         getAttendanceRecords({ allUsers: isPrivileged }).catch(() => ({ records: [] })),
         getLeaveApplications({ allUsers: isPrivileged }).catch(() => ({ applications: [] })),
         getIssues({ allUsers: isPrivileged }).catch(() => ({ issues: [] })),
+        isSupervisor ? getUsers(profile).catch(() => [] as AppUser[]) : Promise.resolve([] as AppUser[]),
       ])
+
+      const userById = new Map<string, AppUser>()
+      for (const u of usersList) {
+        userById.set(u.uid, u)
+        userById.set(u.id, u)
+      }
+
+      const belongsToSupervisorDept = (userId: string, recordDept: string, allowUnassignedGeneral = false): boolean => {
+        if (!isSupervisor) return true
+        if (userId === profile.uid || userId === profile.id) return false
+        const member = userById.get(userId)
+        if (member && (member.role === "admin" || member.role === "hr")) return false
+
+        const effectiveDept = (member?.department || recordDept || "").trim().toLowerCase()
+        if (supervisorDept && effectiveDept === supervisorDept) return true
+        if (allowUnassignedGeneral && (!effectiveDept || effectiveDept === "general")) return true
+        return false
+      }
 
       if (isPrivileged) {
         // Pending field shift GPS reviews (for supervisors & admins)
         if (profile.role === "supervisor" || profile.role === "admin") {
           for (const rec of attendanceRes.records) {
-            if (rec.approvalStatus === "pending") {
+            if (
+              rec.approvalStatus === "pending" &&
+              (Boolean(rec.checkOut) || rec.status === "out") &&
+              belongsToSupervisorDept(rec.userId, rec.department, true)
+            ) {
+              const member = userById.get(rec.userId)
+              const effectiveDept = (member?.department || rec.department || "General").trim()
+              const isUnassigned = effectiveDept.toLowerCase() === "general"
               nextItems.push({
                 id: `field_pending_${rec.id}`,
                 category: "field",
                 severity: "high",
                 title: `Field Shift Review: ${rec.userName}`,
-                description: `${rec.dutyMode === "emergency_callout" ? "Emergency Call-Out" : "Field Work"} on ${rec.date} awaiting GPS & timeframe approval.`,
+                description: `${rec.dutyMode === "emergency_callout" ? "Emergency Call-Out" : "Field Work"} on ${rec.date} awaiting GPS & timeframe approval.${isUnassigned && isSupervisor ? " (Unassigned · General)" : ""}`,
                 timestamp: rec.checkOut || rec.updatedAt || rec.checkIn,
                 badge: "Pending Review",
               })
@@ -57,7 +89,7 @@ export function NotificationsPanel() {
 
         // Pending leave requests
         for (const lv of leaveRes.applications) {
-          if (lv.status === "pending") {
+          if (lv.status === "pending" && belongsToSupervisorDept(lv.userId, lv.department, false)) {
             nextItems.push({
               id: `leave_pending_${lv.id}`,
               category: "leave",
@@ -72,7 +104,10 @@ export function NotificationsPanel() {
 
         // Open reported issues
         for (const iss of issueRes.issues) {
-          if (iss.status === "pending" || iss.status === "in-progress") {
+          if (
+            (iss.status === "pending" || iss.status === "in-progress") &&
+            belongsToSupervisorDept(iss.reporterId, iss.department, false)
+          ) {
             nextItems.push({
               id: `issue_open_${iss.id}`,
               category: "issue",
@@ -159,6 +194,14 @@ export function NotificationsPanel() {
     setReadIds(new Set(items.map((item) => item.id)))
   }
 
+  const handleOpenItem = (item: NotificationItem) => {
+    markAsRead(item.id)
+    if (onNavigate) {
+      setOpen(false)
+      onNavigate(item.category)
+    }
+  }
+
   const getIcon = (item: NotificationItem) => {
     if (item.category === "field") return <MapPin className="h-4 w-4 text-steel-blue" />
     if (item.category === "leave") return <Calendar className="h-4 w-4 text-emerald-600" />
@@ -215,11 +258,25 @@ export function NotificationsPanel() {
                             </Badge>
                           </div>
                           <p className="mt-1 text-sm text-muted-foreground">{item.description}</p>
-                          {item.timestamp && (
-                            <p className="mt-2 text-xs text-muted-foreground">
-                              {new Date(item.timestamp).toLocaleString()}
-                            </p>
-                          )}
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                            {item.timestamp && (
+                              <p className="text-xs text-muted-foreground">
+                                {new Date(item.timestamp).toLocaleString()}
+                              </p>
+                            )}
+                            {onNavigate && (
+                              <Button
+                                type="button"
+                                variant="link"
+                                size="sm"
+                                className="h-auto p-0 text-xs text-steel-blue"
+                                onClick={() => handleOpenItem(item)}
+                              >
+                                Review now
+                                <ArrowRight className="ml-1 h-3 w-3" />
+                              </Button>
+                            )}
+                          </div>
                         </div>
                       </div>
                       {!isRead && (

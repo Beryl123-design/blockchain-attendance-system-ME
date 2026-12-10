@@ -14,11 +14,22 @@ import { toast } from "@/components/ui/use-toast"
 import { Toaster } from "@/components/ui/toaster"
 import { getAttendanceRecords, type AttendanceRecord } from "@/lib/api-client"
 
-export function AttendanceReport() {
+interface AttendanceReportProps {
+  lockedDepartment?: string
+  allowedUserIds?: string[]
+}
+
+export function AttendanceReport({ lockedDepartment, allowedUserIds }: AttendanceReportProps = {}) {
   const [date, setDate] = useState<Date | undefined>(undefined)
-  const [department, setDepartment] = useState<string>("all")
+  const [department, setDepartment] = useState<string>(lockedDepartment || "all")
   const [records, setRecords] = useState<AttendanceRecord[]>([])
   const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    if (lockedDepartment) {
+      setDepartment(lockedDepartment)
+    }
+  }, [lockedDepartment])
 
   const fetchRecords = useCallback(async () => {
     setLoading(true)
@@ -36,10 +47,22 @@ export function AttendanceReport() {
     void fetchRecords()
   }, [fetchRecords])
 
-  const departments = Array.from(new Set(records.map((r) => r.department).filter(Boolean)))
+  const allowedIdSet = allowedUserIds ? new Set(allowedUserIds) : null
 
-  const filteredData = records.filter((record) => {
-    if (department !== "all" && record.department.toLowerCase() !== department.toLowerCase()) {
+  const scopedRecords = records.filter((record) => {
+    if (allowedIdSet) {
+      return allowedIdSet.has(record.userId)
+    }
+    if (lockedDepartment) {
+      return record.department.toLowerCase() === lockedDepartment.toLowerCase()
+    }
+    return true
+  })
+
+  const departments = Array.from(new Set(scopedRecords.map((r) => r.department).filter(Boolean)))
+
+  const filteredData = scopedRecords.filter((record) => {
+    if (!lockedDepartment && department !== "all" && record.department.toLowerCase() !== department.toLowerCase()) {
       return false
     }
     if (date) {
@@ -82,8 +105,12 @@ export function AttendanceReport() {
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
         <div>
-          <CardTitle>Attendance Report</CardTitle>
-          <CardDescription>View and export persisted attendance records</CardDescription>
+          <CardTitle>{lockedDepartment ? `${lockedDepartment} Attendance Report` : "Attendance Report"}</CardTitle>
+          <CardDescription>
+            {lockedDepartment
+              ? `View and export attendance records for ${lockedDepartment} staff`
+              : "View and export persisted attendance records"}
+          </CardDescription>
         </div>
         <Button variant="outline" size="icon" onClick={() => void fetchRecords()} disabled={loading}>
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
@@ -120,19 +147,25 @@ export function AttendanceReport() {
           </div>
           <div className="space-y-2">
             <div className="text-sm font-medium">Department</div>
-            <Select value={department} onValueChange={setDepartment}>
-              <SelectTrigger className="w-full md:w-[220px]">
-                <SelectValue placeholder="Select department" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Departments</SelectItem>
-                {departments.map((dept) => (
-                  <SelectItem key={dept} value={dept}>
-                    {dept}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {lockedDepartment ? (
+              <div className="flex h-10 w-full items-center rounded-md border bg-slate-50 px-3 text-sm font-medium text-navy md:w-[220px]">
+                {lockedDepartment}
+              </div>
+            ) : (
+              <Select value={department} onValueChange={setDepartment}>
+                <SelectTrigger className="w-full md:w-[220px]">
+                  <SelectValue placeholder="Select department" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Departments</SelectItem>
+                  {departments.map((dept) => (
+                    <SelectItem key={dept} value={dept}>
+                      {dept}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
           <Button className="mt-4 md:mt-0" onClick={exportAttendanceData} disabled={filteredData.length === 0}>
             <Download className="mr-2 h-4 w-4" />

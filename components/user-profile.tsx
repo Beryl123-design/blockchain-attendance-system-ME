@@ -68,13 +68,15 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
     setProfileData((prev) => ({ ...prev, [name]: value }))
   }
 
+  const canEditDepartment = profile?.role === "admin" || profile?.role === "hr"
+
   const handleSaveProfile = async () => {
     if (!profile) return
     setIsSaving(true)
     try {
       await updateUser(profile.id, {
         name: profileData.name,
-        department: profileData.department,
+        ...(canEditDepartment ? { department: profileData.department } : {}),
         jobTitle: profileData.jobTitle,
         joinDate: profileData.joinDate,
         phoneNumber: profileData.phoneNumber,
@@ -236,10 +238,15 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
                   <Building className="mr-2 h-4 w-4 text-steel-blue" />
                   Department
                 </Label>
-                {isEditing ? (
+                {isEditing && canEditDepartment ? (
                   <Input id="department" name="department" value={profileData.department} onChange={handleInputChange} className="border-steel-blue/50" />
                 ) : (
-                  <div className="rounded-md border border-steel-blue/30 p-2">{profileData.department}</div>
+                  <div className="rounded-md border border-steel-blue/30 bg-slate-50/70 p-2 flex items-center justify-between">
+                    <span>{profileData.department}</span>
+                    {isEditing && !canEditDepartment && (
+                      <span className="text-[11px] text-muted-foreground">Managed by Admin / HR</span>
+                    )}
+                  </div>
                 )}
               </div>
 

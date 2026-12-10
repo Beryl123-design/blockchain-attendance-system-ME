@@ -1,5 +1,6 @@
 "use client"
 
+import type React from "react"
 import { useState, useEffect, useCallback } from "react"
 import { AlertCircle, CheckCircle, Clock, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -20,7 +21,12 @@ import { toast } from "@/components/ui/use-toast"
 import { getIssues, updateIssue, createAuditLog, type IssueRecord } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
 
-export function IssuesList() {
+interface IssuesListProps {
+  departmentFilter?: string
+  headerAction?: React.ReactNode
+}
+
+export function IssuesList({ departmentFilter, headerAction }: IssuesListProps = {}) {
   const { profile } = useAuth()
   const [issues, setIssues] = useState<IssueRecord[]>([])
   const [selectedIssue, setSelectedIssue] = useState<IssueRecord | null>(null)
@@ -46,7 +52,11 @@ export function IssuesList() {
     void loadIssues()
   }, [loadIssues])
 
-  const filteredIssues = issues.filter((issue) => {
+  const scopedIssues = departmentFilter
+    ? issues.filter((issue) => issue.department.toLowerCase() === departmentFilter.toLowerCase())
+    : issues
+
+  const filteredIssues = scopedIssues.filter((issue) => {
     if (statusFilter === "all") return true
     return issue.status.toLowerCase() === statusFilter.toLowerCase()
   })
@@ -115,14 +125,21 @@ export function IssuesList() {
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
         <div>
-          <CardTitle>Attendance Issues</CardTitle>
-          <CardDescription>Manage and resolve reported attendance system issues</CardDescription>
+          <CardTitle>{departmentFilter ? `${departmentFilter} Issues` : "Attendance Issues"}</CardTitle>
+          <CardDescription>
+            {departmentFilter
+              ? `Track and resolve attendance issues reported in ${departmentFilter}`
+              : "Manage and resolve reported attendance system issues"}
+          </CardDescription>
         </div>
-        <Button variant="outline" size="icon" onClick={() => void loadIssues()} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-        </Button>
+        <div className="flex items-center gap-2">
+          {headerAction}
+          <Button variant="outline" size="icon" onClick={() => void loadIssues()} disabled={loading}>
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          </Button>
+        </div>
       </CardHeader>
       <CardContent>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -139,13 +156,13 @@ export function IssuesList() {
           </Select>
           <div className="flex flex-wrap gap-2">
             <Badge className="bg-yellow-100 text-yellow-800">
-              Pending: {issues.filter((i) => i.status === "pending").length}
+              Pending: {scopedIssues.filter((i) => i.status === "pending").length}
             </Badge>
             <Badge className="bg-blue-100 text-blue-800">
-              In Progress: {issues.filter((i) => i.status === "in-progress").length}
+              In Progress: {scopedIssues.filter((i) => i.status === "in-progress").length}
             </Badge>
             <Badge className="bg-green-100 text-green-800">
-              Solved: {issues.filter((i) => i.status === "solved" || i.status === "closed").length}
+              Solved: {scopedIssues.filter((i) => i.status === "solved" || i.status === "closed").length}
             </Badge>
           </div>
         </div>

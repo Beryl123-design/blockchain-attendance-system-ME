@@ -57,7 +57,14 @@ export function LeaveManagement({ userRole, department }: LeaveManagementProps) 
   }, [loadApplications])
 
   const filteredApplications = applications.filter((app) => {
-    if (userRole === "department_head" && department && app.department.toLowerCase() !== department.toLowerCase()) {
+    if (
+      (userRole === "supervisor" || userRole === "department_head") &&
+      department &&
+      app.department.toLowerCase() !== department.toLowerCase()
+    ) {
+      return false
+    }
+    if (userRole === "supervisor" && profile && (app.userId === profile.uid || app.userId === profile.id)) {
       return false
     }
     if (filter === "all") return true

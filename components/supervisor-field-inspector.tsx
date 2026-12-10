@@ -26,12 +26,14 @@ import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
 import { toast } from "@/components/ui/use-toast"
 import {
+  getUsers,
   getAttendanceRecords,
   reviewAttendanceApproval,
   verifyAttendanceRecord,
   createAuditLog,
   getSchedulePolicy,
   DEFAULT_SCHEDULE_POLICY,
+  type AppUser,
   type AttendanceRecord,
   type SchedulePolicy,
 } from "@/lib/api-client"
@@ -44,6 +46,7 @@ const AVENOR_HQ_LNG = -0.2179
 interface SupervisorFieldInspectorProps {
   departmentFilter?: string
   readOnly?: boolean
+  initialSelectedId?: string | null
   onReviewed?: () => void
 }
 
@@ -218,6 +221,7 @@ function analyzeFieldShift(record: AttendanceRecord, policy: SchedulePolicy): In
 export function SupervisorFieldInspector({
   departmentFilter,
   readOnly = false,
+  initialSelectedId = null,
   onReviewed,
 }: SupervisorFieldInspectorProps) {
   const { profile } = useAuth()
@@ -227,7 +231,7 @@ export function SupervisorFieldInspector({
   const [dutyFilter, setDutyFilter] = useState<DutyFilter>("all")
   const [dateFilter, setDateFilter] = useState<DateFilter>("all")
   const [searchQuery, setSearchQuery] = useState("")
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId)
   const [reviewComment, setReviewComment] = useState("")
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -236,26 +240,55 @@ export function SupervisorFieldInspector({
     Record<string, { verified: boolean; anchoredOnChain: boolean; checkedAt: string }>
   >({})
 
+  useEffect(() => {
+    if (initialSelectedId) {
+      setSelectedId(initialSelectedId)
+    }
+  }, [initialSelectedId])
+
   const loadData = useCallback(async () => {
     if (!profile) return
     setLoading(true)
     try {
-      const [attRes, policy] = await Promise.all([
+      const [attRes, policy, usersList] = await Promise.all([
         getAttendanceRecords({ allUsers: true }),
         getSchedulePolicy().catch(() => DEFAULT_SCHEDULE_POLICY),
+        profile.role === "supervisor" ? getUsers(profile).catch(() => [] as AppUser[]) : Promise.resolve([] as AppUser[]),
       ])
       setSchedulePolicy(policy)
-      const filtered = attRes.records.filter((r) => {
-        if (!isFieldRecord(r)) return false
-        if (
-          departmentFilter &&
-          profile.role === "supervisor" &&
-          r.department.toLowerCase() !== departmentFilter.toLowerCase()
-        ) {
-          return false
-        }
-        return true
-      })
+
+      const userById = new Map<string, AppUser>()
+      for (const u of usersList) {
+        userById.set(u.uid, u)
+        userById.set(u.id, u)
+      }
+
+      const targetDept = (departmentFilter || "").trim().toLowerCase()
+      const filtered = attRes.records
+        .filter((r) => {
+          if (!isFieldRecord(r)) return false
+          if (profile.role === "supervisor") {
+            // Supervisors cannot inspect or approve their own shifts or Admin/HR shifts
+            if (r.userId === profile.uid || r.userId === profile.id) return false
+            const member = userById.get(r.userId)
+            if (member && (member.role === "admin" || member.role === "hr")) return false
+
+            const effectiveDept = (member?.department || r.department || "").trim().toLowerCase()
+            const isSameDept = Boolean(targetDept) && effectiveDept === targetDept
+            const isUnassignedGeneral = !effectiveDept || effectiveDept === "general"
+            if (!isSameDept && !isUnassignedGeneral) {
+              return false
+            }
+          }
+          return true
+        })
+        .map((r) => {
+          const member = userById.get(r.userId)
+          if (member?.department && member.department !== r.department) {
+            return { ...r, department: member.department }
+          }
+          return r
+        })
       setRecords(filtered)
     } catch (error) {
       console.error("Failed to load field shift inspector records:", error)
@@ -623,7 +656,8 @@ export function SupervisorFieldInspector({
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-navy truncate">{record.userName}</p>
                         <p className="text-xs text-slate-600 truncate">
-                          {record.department} · <span className="font-mono tabular-nums">{record.date}</span>
+                          {record.department.toLowerCase() === "general" ? "General (Unassigned)" : record.department} ·{" "}
+                          <span className="font-mono tabular-nums">{record.date}</span>
                         </p>
                       </div>
                       <span
@@ -1045,7 +1079,7 @@ export function SupervisorFieldInspector({
                           onClick={() => void handleReviewDecision(activeItem.record, "rejected")}
                         >
                           <XCircle className="mr-1.5 h-4 w-4" />
-                          Reject Shift
+                          Dismiss / Reject Shift
                         </Button>
                       </div>
                     </div>

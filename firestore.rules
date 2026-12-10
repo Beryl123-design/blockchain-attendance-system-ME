@@ -330,7 +330,7 @@ service cloud.firestore {
           || (
             isOwner(userId)
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'department', 'jobTitle', 'phoneNumber', 'address',
+              'name', 'jobTitle', 'phoneNumber', 'address',
               'emergencyContact', 'joinDate', 'ethereumAddress', 'updatedAt'
             ])
           )
@@ -425,6 +425,7 @@ service cloud.firestore {
           )
           || (
             isPrivilegedStaff()
+            && (isAdmin() || existing().userId != request.auth.uid)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'approvalStatus', 'approvedBy', 'approvalComment', 'updatedAt'
             ])
@@ -457,6 +458,7 @@ service cloud.firestore {
           isAdmin()
           || (
             isPrivilegedStaff()
+            && (isAdmin() || existing().userId != request.auth.uid)
             && existing().status == 'pending'
             && incoming().status in ['approved', 'rejected']
             && incoming().diff(existing()).affectedKeys().hasOnly([

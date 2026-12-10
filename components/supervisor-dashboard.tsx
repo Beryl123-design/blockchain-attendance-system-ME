@@ -25,6 +25,11 @@ import {
   Save,
   MapPin,
   Compass,
+  CheckCircle2,
+  XCircle,
+  Briefcase,
+  Zap,
+  Clock,
 } from "lucide-react"
 import { TimeTracking } from "@/components/time-tracking"
 import { AttendanceHistory } from "@/components/attendance-history"
@@ -34,17 +39,19 @@ import { SupervisorFieldInspector } from "@/components/supervisor-field-inspecto
 import { AttendanceReport } from "@/components/attendance-report"
 import { UserProfile } from "@/components/user-profile"
 import { ReportIssueForm } from "@/components/report-issue-form"
+import { IssuesList } from "@/components/issues-list"
 import { NotificationsPanel } from "@/components/notifications-panel"
 import { CybersecurityAwareness } from "@/components/cybersecurity-awareness"
-import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useAuth } from "@/components/auth-provider"
 import {
   getUsers,
   getAttendanceRecords,
+  reviewAttendanceApproval,
   getAuditLogs,
   getSettings,
   saveSettings,
   createAuditLog,
+  isExpressMode,
   type AppUser,
   type AttendanceRecord,
   type AuditLogRecord,
@@ -62,18 +69,27 @@ const DEFAULT_SUPERVISOR_SETTINGS: SupervisorSettings = {
   leaveNotifications: true,
 }
 
+function formatShiftTime(iso: string | null | undefined): string {
+  if (!iso) return "—"
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return "—"
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+}
+
 export function SupervisorDashboard() {
   const router = useRouter()
   const { profile, signOutUser, setSelectedUserDetail } = useAuth()
   const [activeTab, setActiveTab] = useState("dashboard")
+  const [selectedInspectorShiftId, setSelectedInspectorShiftId] = useState<string | null>(null)
   const [teamMembers, setTeamMembers] = useState<AppUser[]>([])
   const [todayTeamAttendance, setTodayTeamAttendance] = useState<AttendanceRecord[]>([])
   const [myAttendanceRecords, setMyAttendanceRecords] = useState<AttendanceRecord[]>([])
-  const [pendingCalloutsCount, setPendingCalloutsCount] = useState(0)
+  const [pendingFieldShifts, setPendingFieldShifts] = useState<AttendanceRecord[]>([])
   const [recentActivities, setRecentActivities] = useState<AuditLogRecord[]>([])
   const [settings, setSettings] = useState<SupervisorSettings>(DEFAULT_SUPERVISOR_SETTINGS)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [isSavingSettings, setIsSavingSettings] = useState(false)
+  const [quickReviewId, setQuickReviewId] = useState<string | null>(null)
 
   const today = new Date().toISOString().split("T")[0]
 
@@ -85,28 +101,78 @@ export function SupervisorDashboard() {
         getUsers(profile),
         getAttendanceRecords({ allUsers: true, date: today }),
         getAttendanceRecords({ allUsers: true }),
-        getAuditLogs({ allUsers: true, max: 15 }),
+        getAuditLogs({ allUsers: true, max: 40 }),
         getSettings<SupervisorSettings>(`user_${profile.uid}`, DEFAULT_SUPERVISOR_SETTINGS),
       ])
 
-      const otherUsers = allUsers.filter((u) => u.uid !== profile.uid && u.id !== profile.id)
-      const sameDept = profile.department
-        ? otherUsers.filter((u) => u.department.toLowerCase() === profile.department.toLowerCase())
-        : []
-      setTeamMembers(sameDept.length > 0 ? sameDept : otherUsers)
-      setTodayTeamAttendance(attRes.records)
+      const userById = new Map<string, AppUser>()
+      for (const u of allUsers) {
+        userById.set(u.uid, u)
+        userById.set(u.id, u)
+      }
+
+      const supervisorDept = (profile.department || "").trim().toLowerCase()
+
+      // Strict departmental RBAC: a supervisor only manages non-admin, non-HR employees in their own department.
+      // Never fall back to users in other departments or system admins.
+      const deptTeam = allUsers.filter((u) => {
+        if (u.uid === profile.uid || u.id === profile.id) return false
+        if (u.role !== "employee") return false
+        return Boolean(supervisorDept) && u.department.trim().toLowerCase() === supervisorDept
+      })
+
+      const teamIdSet = new Set<string>()
+      const teamEmailSet = new Set<string>()
+      for (const member of deptTeam) {
+        teamIdSet.add(member.uid)
+        teamIdSet.add(member.id)
+        teamEmailSet.add(member.email.toLowerCase())
+      }
+
+      setTeamMembers(deptTeam)
+      setTodayTeamAttendance(attRes.records.filter((r) => teamIdSet.has(r.userId)))
       setMyAttendanceRecords(
         allAttRes.records.filter((r) => r.userId === profile.uid || r.userId === profile.id),
       )
-      setPendingCalloutsCount(
-        allAttRes.records.filter(
-          (r) =>
-            (Boolean(r.checkOut) || r.status === "out") &&
-            r.approvalStatus === "pending" &&
-            (!profile.department || r.department.toLowerCase() === profile.department.toLowerCase()),
-        ).length,
-      )
-      setRecentActivities(logs)
+
+      // Pending field shifts eligible for this supervisor to inspect & approve/dismiss:
+      // staff in supervisor's department (using current profile dept) OR unassigned ("General") employees,
+      // strictly excluding self, Admins, HR, and employees assigned to other departments.
+      const pendingShifts = allAttRes.records
+        .filter((r) => {
+          if (!(Boolean(r.checkOut) || r.status === "out")) return false
+          if (r.approvalStatus !== "pending") return false
+          if (r.userId === profile.uid || r.userId === profile.id) return false
+          const member = userById.get(r.userId)
+          if (member && (member.role === "admin" || member.role === "hr")) return false
+
+          const effectiveDept = (member?.department || r.department || "").trim().toLowerCase()
+          const isSameDept = Boolean(supervisorDept) && effectiveDept === supervisorDept
+          const isUnassignedGeneral = !effectiveDept || effectiveDept === "general"
+          return isSameDept || isUnassignedGeneral
+        })
+        .map((r) => {
+          const member = userById.get(r.userId)
+          return member?.department && member.department !== r.department
+            ? { ...r, department: member.department }
+            : r
+        })
+      setPendingFieldShifts(pendingShifts)
+
+      // Strict departmental RBAC on Recent Team Activity:
+      // Show only activities from this department's team members or the supervisor's own operational actions.
+      const myEmail = profile.email.toLowerCase()
+      const scopedLogs = logs.filter((log) => {
+        const logEmail = (log.userEmail || "").toLowerCase()
+        if (teamIdSet.has(log.userId) || (logEmail && teamEmailSet.has(logEmail))) {
+          return true
+        }
+        if (log.userId === profile.uid || log.userId === profile.id || (logEmail && logEmail === myEmail)) {
+          return true
+        }
+        return false
+      })
+      setRecentActivities(scopedLogs.slice(0, 15))
       setSettings(savedSettings)
     } catch (error) {
       console.error("Failed to load supervisor dashboard data:", error)
@@ -121,7 +187,7 @@ export function SupervisorDashboard() {
   }, [profile, today])
 
   useEffect(() => {
-    loadData()
+    void loadData()
   }, [loadData])
 
   const handleSignOut = async () => {
@@ -135,12 +201,59 @@ export function SupervisorDashboard() {
       }).catch(() => {})
     }
     await signOutUser()
-    router.replace("/")
+    if (isExpressMode()) {
+      router.replace("/")
+    } else if (typeof window !== "undefined") {
+      window.location.replace("/")
+    }
   }
 
   const handleViewMemberDetails = (member: AppUser) => {
     setSelectedUserDetail(member)
     router.push(`/user-details?id=${encodeURIComponent(member.id)}`)
+  }
+
+  const handleOpenInInspector = (recordId: string) => {
+    setSelectedInspectorShiftId(recordId)
+    setActiveTab("callouts")
+  }
+
+  const handleQuickFieldDecision = async (record: AttendanceRecord, decision: "approved" | "rejected") => {
+    if (!profile) return
+    setQuickReviewId(record.id)
+    try {
+      const categoryLabel =
+        record.dutyMode === "emergency_callout" || record.status === "emergency"
+          ? "Emergency Call-Out"
+          : "Field Work"
+      const comment =
+        decision === "approved"
+          ? "Approved from Supervisor Dashboard"
+          : "Dismissed / rejected from Supervisor Dashboard"
+
+      await reviewAttendanceApproval(record.id, decision, comment, profile.name)
+      await createAuditLog({
+        eventType: `${categoryLabel} Inspection`,
+        description: `${profile.name} ${decision} ${categoryLabel.toLowerCase()} shift for ${record.userName} (${record.date})`,
+        userRole: profile.role,
+        userName: profile.name,
+        userEmail: profile.email,
+      }).catch(() => {})
+
+      toast({
+        title: decision === "approved" ? "Field Shift Approved" : "Field Shift Dismissed",
+        description: `${record.userName}'s field shift on ${record.date} has been marked ${decision}.`,
+      })
+      await loadData()
+    } catch (error) {
+      toast({
+        title: "Review Failed",
+        description: error instanceof Error ? error.message : "Could not update shift approval status.",
+        variant: "destructive",
+      })
+    } finally {
+      setQuickReviewId(null)
+    }
   }
 
   const handleSaveSettings = async () => {
@@ -179,6 +292,12 @@ export function SupervisorDashboard() {
     (m) => attendanceByUserId.has(m.uid) || attendanceByUserId.has(m.id),
   ).length
 
+  const pendingCalloutsCount = pendingFieldShifts.length
+  const reportAllowedUserIds = [
+    ...teamMembers.flatMap((m) => [m.uid, m.id]),
+    ...(profile ? [profile.uid, profile.id] : []),
+  ]
+
   const userName = profile?.name || "Supervisor"
   const userEmail = profile?.email || ""
   const userDepartment = profile?.department || "General"
@@ -186,11 +305,15 @@ export function SupervisorDashboard() {
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "team", label: "My Team", icon: Users },
-    { id: "callouts", label: pendingCalloutsCount > 0 ? `Field GPS Inspector (${pendingCalloutsCount})` : "Field GPS Inspector", icon: Compass },
-    { id: "history", label: "Attendance History", icon: History },
+    {
+      id: "callouts",
+      label: pendingCalloutsCount > 0 ? `Field GPS Inspector (${pendingCalloutsCount})` : "Field GPS Inspector",
+      icon: Compass,
+    },
     { id: "leave", label: "Leave Approvals", icon: Calendar },
-    { id: "reports", label: "Reports", icon: FileText },
-    { id: "issues", label: "Report Issue", icon: AlertTriangle },
+    { id: "reports", label: "Department Reports", icon: FileText },
+    { id: "issues", label: "Team Issues", icon: AlertTriangle },
+    { id: "history", label: "My Attendance", icon: History },
     { id: "profile", label: "Profile", icon: UserIcon },
     { id: "settings", label: "Settings", icon: Settings },
   ]
@@ -233,15 +356,19 @@ export function SupervisorDashboard() {
                 }`}
                 onClick={() => setActiveTab(item.id)}
               >
-                <Icon className="mr-2 h-4 w-4" />
-                {item.label}
+                <Icon className="mr-2 h-4 w-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
               </Button>
             )
           })}
         </nav>
 
         <div className="p-4 border-t">
-          <Button variant="outline" className="w-full justify-start text-red-600 hover:text-red-700" onClick={handleSignOut}>
+          <Button
+            variant="outline"
+            className="w-full justify-start text-red-600 hover:text-red-700"
+            onClick={handleSignOut}
+          >
             <LogOut className="mr-2 h-4 w-4" />
             Sign Out
           </Button>
@@ -255,14 +382,22 @@ export function SupervisorDashboard() {
             <h1 className="text-xl font-bold text-steel-blue">
               {navItems.find((i) => i.id === activeTab)?.label || "Supervisor Dashboard"}
             </h1>
-            <p className="text-sm text-muted-foreground">Department oversight and team attendance verification</p>
+            <p className="text-sm text-muted-foreground">
+              {userDepartment} oversight and team attendance verification
+            </p>
           </div>
           <div className="flex items-center space-x-3">
             <Button variant="outline" size="sm" onClick={loadData} disabled={isRefreshing}>
               <RefreshCw className={`h-4 w-4 mr-2 ${isRefreshing ? "animate-spin" : ""}`} />
               Refresh
             </Button>
-            <NotificationsPanel />
+            <NotificationsPanel
+              onNavigate={(category) => {
+                if (category === "field") setActiveTab("callouts")
+                else if (category === "leave") setActiveTab("leave")
+                else setActiveTab("issues")
+              }}
+            />
             <Button variant="ghost" size="sm" className="md:hidden text-red-600" onClick={handleSignOut}>
               <LogOut className="h-4 w-4" />
             </Button>
@@ -286,30 +421,14 @@ export function SupervisorDashboard() {
         <main className="flex-1 p-6 space-y-6">
           {activeTab === "dashboard" && (
             <>
-              {pendingCalloutsCount > 0 && (
-                <Alert className="border-amber-200 bg-amber-50">
-                  <MapPin className="h-4 w-4 text-amber-600" />
-                  <AlertDescription className="flex items-center justify-between text-amber-900">
-                    <span>
-                      {pendingCalloutsCount === 1
-                        ? "1 completed field clock-out is ready for end-of-day GPS and timeframe review."
-                        : `${pendingCalloutsCount} completed field clock-outs are ready for end-of-day GPS and timeframe review.`}
-                    </span>
-                    <Button variant="outline" size="sm" onClick={() => setActiveTab("callouts")}>
-                      Open Field Inspector
-                    </Button>
-                  </AlertDescription>
-                </Alert>
-              )}
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <Card>
                   <CardHeader className="pb-2">
                     <CardTitle className="text-sm font-medium text-muted-foreground">Team Size</CardTitle>
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold">{teamMembers.length}</div>
-                    <p className="text-xs text-muted-foreground">Assigned staff members</p>
+                    <p className="text-xs text-muted-foreground">{userDepartment} employees</p>
                   </CardContent>
                 </Card>
 
@@ -320,7 +439,25 @@ export function SupervisorDashboard() {
                   <CardContent>
                     <div className="text-2xl font-bold text-green-600">{presentTeamCount}</div>
                     <p className="text-xs text-muted-foreground">
-                      {teamMembers.length > 0 ? Math.round((presentTeamCount / teamMembers.length) * 100) : 0}% team attendance
+                      {teamMembers.length > 0 ? Math.round((presentTeamCount / teamMembers.length) * 100) : 0}% team
+                      attendance
+                    </p>
+                  </CardContent>
+                </Card>
+
+                <Card
+                  className="cursor-pointer transition-colors hover:border-amber-300"
+                  onClick={() => setActiveTab("callouts")}
+                >
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm font-medium text-muted-foreground">Pending Field Reviews</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className={`text-2xl font-bold ${pendingCalloutsCount > 0 ? "text-amber-600" : "text-navy"}`}>
+                      {pendingCalloutsCount}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {pendingCalloutsCount > 0 ? "Awaiting GPS & timeframe sign-off" : "All field shifts reviewed"}
                     </p>
                   </CardContent>
                 </Card>
@@ -330,11 +467,132 @@ export function SupervisorDashboard() {
                     <CardTitle className="text-sm font-medium text-muted-foreground">Department</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <div className="text-2xl font-bold text-steel-blue">{userDepartment}</div>
+                    <div className="text-2xl font-bold text-steel-blue truncate">{userDepartment}</div>
                     <p className="text-xs text-muted-foreground">Active supervision unit</p>
                   </CardContent>
                 </Card>
               </div>
+
+              {/* Pending Field Shift Reviews Workbench directly on Supervisor Dashboard */}
+              <Card className={pendingFieldShifts.length > 0 ? "border-amber-200 bg-amber-50/30" : ""}>
+                <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3">
+                  <div>
+                    <CardTitle className="text-base text-navy flex items-center gap-2">
+                      <Compass className="h-4 w-4 text-steel-blue" />
+                      Pending Field Shift Reviews
+                      {pendingFieldShifts.length > 0 && (
+                        <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
+                          {pendingFieldShifts.length} awaiting review
+                        </Badge>
+                      )}
+                    </CardTitle>
+                    <CardDescription>
+                      Inspect end-of-day field GPS clock-outs and approve or dismiss them directly
+                    </CardDescription>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => setActiveTab("callouts")}>
+                    Open Full GPS Inspector
+                  </Button>
+                </CardHeader>
+                <CardContent>
+                  {pendingFieldShifts.length === 0 ? (
+                    <p className="text-sm text-muted-foreground py-3">
+                      No pending field clock-outs awaiting your approval right now.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {pendingFieldShifts.map((shift) => {
+                        const isEmergency = shift.dutyMode === "emergency_callout" || shift.status === "emergency"
+                        const isUnassigned = !shift.department || shift.department.toLowerCase() === "general"
+                        const isBusy = quickReviewId === shift.id
+                        return (
+                          <div
+                            key={shift.id}
+                            className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-lg border bg-white p-4"
+                          >
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-semibold text-sm text-navy">{shift.userName}</span>
+                                <Badge
+                                  variant="outline"
+                                  className={
+                                    isEmergency
+                                      ? "border-amber-200 bg-amber-50 text-amber-800"
+                                      : "border-sky-200 bg-sky-50 text-sky-800"
+                                  }
+                                >
+                                  {isEmergency ? (
+                                    <Zap className="mr-1 h-3 w-3" />
+                                  ) : (
+                                    <Briefcase className="mr-1 h-3 w-3" />
+                                  )}
+                                  {isEmergency ? "Emergency Call-Out" : "Field Work"}
+                                </Badge>
+                                <Badge variant="outline" className="text-[11px]">
+                                  {isUnassigned ? "General (Unassigned)" : shift.department}
+                                </Badge>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="h-3.5 w-3.5 text-steel-blue" />
+                                  {shift.date} · {formatShiftTime(shift.checkIn)} → {formatShiftTime(shift.checkOut)}
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <MapPin className="h-3.5 w-3.5 text-steel-blue" />
+                                  {shift.checkOutLocation || shift.location || "Field Site"}
+                                  {typeof shift.checkOutLatitude === "number" &&
+                                    typeof shift.checkOutLongitude === "number" && (
+                                      <span className="font-mono">
+                                        ({shift.checkOutLatitude.toFixed(4)}, {shift.checkOutLongitude.toFixed(4)})
+                                      </span>
+                                    )}
+                                </span>
+                              </div>
+                              {shift.faultNote && (
+                                <p className="text-xs text-slate-600 truncate">Note: {shift.faultNote}</p>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={isBusy}
+                                onClick={() => handleOpenInInspector(shift.id)}
+                              >
+                                <Compass className="mr-1.5 h-3.5 w-3.5" />
+                                Inspect GPS
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                                disabled={isBusy}
+                                onClick={() => void handleQuickFieldDecision(shift, "approved")}
+                              >
+                                <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                                Approve
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="border-red-300 text-red-700 hover:bg-red-50"
+                                disabled={isBusy}
+                                onClick={() => void handleQuickFieldDecision(shift, "rejected")}
+                              >
+                                <XCircle className="mr-1.5 h-3.5 w-3.5" />
+                                Dismiss
+                              </Button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="lg:col-span-2">
@@ -344,12 +602,14 @@ export function SupervisorDashboard() {
                 <Card>
                   <CardHeader>
                     <CardTitle className="text-base">Recent Team Activity</CardTitle>
-                    <CardDescription>Live audit entries</CardDescription>
+                    <CardDescription>{userDepartment} department activity</CardDescription>
                   </CardHeader>
                   <CardContent>
                     <div className="space-y-3 max-h-[340px] overflow-y-auto">
                       {recentActivities.length === 0 ? (
-                        <p className="text-sm text-muted-foreground text-center py-6">No recent activities found.</p>
+                        <p className="text-sm text-muted-foreground text-center py-6">
+                          No recent {userDepartment} activity recorded yet.
+                        </p>
                       ) : (
                         recentActivities.map((act) => (
                           <div key={act.id} className="border-b pb-2.5 last:border-0">
@@ -381,16 +641,18 @@ export function SupervisorDashboard() {
           {activeTab === "team" && (
             <Card>
               <CardHeader>
-                <CardTitle>Team Directory & Today&apos;s Status</CardTitle>
-                <CardDescription>Live status for team members on {today}</CardDescription>
+                <CardTitle>{userDepartment} Team Directory &amp; Today&apos;s Status</CardTitle>
+                <CardDescription>
+                  Employees assigned to {userDepartment} on {today}
+                </CardDescription>
               </CardHeader>
               <CardContent>
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Name</TableHead>
+                      <TableHead>Job Title</TableHead>
                       <TableHead>Email</TableHead>
-                      <TableHead>Department</TableHead>
                       <TableHead>Today&apos;s Status</TableHead>
                       <TableHead className="text-right">Action</TableHead>
                     </TableRow>
@@ -399,7 +661,8 @@ export function SupervisorDashboard() {
                     {teamMembers.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={5} className="text-center text-muted-foreground py-8">
-                          No other team members registered yet.
+                          No employees are currently assigned to {userDepartment}. Ask Admin or HR to assign staff to{" "}
+                          {userDepartment} in User Management.
                         </TableCell>
                       </TableRow>
                     ) : (
@@ -408,8 +671,8 @@ export function SupervisorDashboard() {
                         return (
                           <TableRow key={member.id}>
                             <TableCell className="font-medium">{member.name}</TableCell>
+                            <TableCell>{member.jobTitle || "Employee"}</TableCell>
                             <TableCell>{member.email}</TableCell>
-                            <TableCell>{member.department}</TableCell>
                             <TableCell>
                               {rec ? (
                                 <div className="space-y-1">
@@ -465,12 +728,20 @@ export function SupervisorDashboard() {
           )}
 
           {activeTab === "callouts" && (
-            <SupervisorFieldInspector departmentFilter={userDepartment} onReviewed={() => void loadData()} />
+            <SupervisorFieldInspector
+              departmentFilter={userDepartment}
+              initialSelectedId={selectedInspectorShiftId}
+              onReviewed={() => void loadData()}
+            />
           )}
           {activeTab === "history" && <AttendanceHistory />}
           {activeTab === "leave" && <LeaveManagement userRole="supervisor" department={userDepartment} />}
-          {activeTab === "reports" && <AttendanceReport />}
-          {activeTab === "issues" && <ReportIssueForm />}
+          {activeTab === "reports" && (
+            <AttendanceReport lockedDepartment={userDepartment} allowedUserIds={reportAllowedUserIds} />
+          )}
+          {activeTab === "issues" && (
+            <IssuesList departmentFilter={userDepartment} headerAction={<ReportIssueForm />} />
+          )}
           {activeTab === "profile" && <UserProfile />}
 
           {activeTab === "settings" && (
@@ -510,7 +781,11 @@ export function SupervisorDashboard() {
                     onCheckedChange={(checked) => setSettings({ ...settings, leaveNotifications: checked })}
                   />
                 </div>
-                <Button onClick={handleSaveSettings} disabled={isSavingSettings} className="bg-steel-blue hover:bg-steel-blue/90">
+                <Button
+                  onClick={handleSaveSettings}
+                  disabled={isSavingSettings}
+                  className="bg-steel-blue hover:bg-steel-blue/90"
+                >
                   <Save className="mr-2 h-4 w-4" />
                   {isSavingSettings ? "Saving..." : "Save Preferences"}
                 </Button>
