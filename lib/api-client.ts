@@ -22,6 +22,7 @@ import {
   OperationType,
   handleFirestoreError,
 } from "@/lib/firebase"
+import { normalizeDepartmentName } from "@/lib/departments"
 
 // Transport mode: "express" routes to /api/express/* -> Express + Prisma; default is live Firestore
 const API_MODE = process.env.NEXT_PUBLIC_API_MODE === "express" ? "express" : "firestore"
@@ -429,7 +430,10 @@ export async function syncCurrentUserProfile(
         email,
         name: displayName,
         role: defaultRole,
-        department: (initialProfile?.department?.trim() || (isBootstrappedAdmin ? "Administration" : "General")).slice(0, 80),
+        department: (
+          normalizeDepartmentName(initialProfile?.department) ||
+          (isBootstrappedAdmin ? "Information Technology (IT)" : "Engineering")
+        ).slice(0, 80),
         jobTitle: (initialProfile?.jobTitle?.trim() || (isBootstrappedAdmin ? "System Administrator" : "Staff")).slice(0, 80),
         status: "Active",
         ethereumAddress: "",
@@ -525,7 +529,7 @@ export async function createUser(userData: {
   const db = getFirebaseDb()
   const normalizedEmail = userData.email.trim().toLowerCase().slice(0, 200)
   const trimmedName = userData.name.trim().slice(0, 120)
-  const trimmedDepartment = (userData.department || "General").trim().slice(0, 80)
+  const trimmedDepartment = (normalizeDepartmentName(userData.department) || "Engineering").slice(0, 80)
   const trimmedJobTitle = (userData.jobTitle || "Staff").trim().slice(0, 80)
   const trimmedPassword = (userData.password || "").trim()
   const allowedRole = (["employee", "supervisor", "hr", "admin"].includes(userData.role)
@@ -637,7 +641,9 @@ export async function updateUser(
   const cleanUpdates: Record<string, unknown> = { updatedAt: serverTimestamp() }
   if (updates.name !== undefined) cleanUpdates.name = updates.name.trim().slice(0, 120)
   if (updates.email !== undefined) cleanUpdates.email = updates.email.trim().toLowerCase().slice(0, 200)
-  if (updates.department !== undefined) cleanUpdates.department = updates.department.trim().slice(0, 80)
+  if (updates.department !== undefined) {
+    cleanUpdates.department = (normalizeDepartmentName(updates.department) || updates.department.trim()).slice(0, 80)
+  }
   if (updates.jobTitle !== undefined) cleanUpdates.jobTitle = updates.jobTitle.trim().slice(0, 80)
   if (updates.role !== undefined && ["employee", "supervisor", "hr", "admin"].includes(updates.role)) {
     cleanUpdates.role = updates.role

@@ -20,10 +20,13 @@ import { toast } from "@/components/ui/use-toast"
 import {
   getLeaveApplications,
   updateLeaveApplication,
+  getUsers,
   createAuditLog,
+  type AppUser,
   type LeaveApplication,
 } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
+import { departmentsMatch, normalizeDepartmentName } from "@/lib/departments"
 
 interface LeaveManagementProps {
   userRole: "hr" | "department_head" | "supervisor" | "admin"
@@ -43,14 +46,30 @@ export function LeaveManagement({ userRole, department }: LeaveManagementProps) 
   const loadApplications = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await getLeaveApplications({ allUsers: true })
-      setApplications(res.applications)
+      const [res, usersList] = await Promise.all([
+        getLeaveApplications({ allUsers: true }),
+        getUsers(profile).catch(() => [] as AppUser[]),
+      ])
+      const userDeptById = new Map<string, string>()
+      for (const u of usersList) {
+        const dept = normalizeDepartmentName(u.department)
+        if (dept) {
+          userDeptById.set(u.uid, dept)
+          userDeptById.set(u.id, dept)
+        }
+      }
+      setApplications(
+        res.applications.map((app) => {
+          const liveDept = userDeptById.get(app.userId) || normalizeDepartmentName(app.department) || app.department
+          return liveDept !== app.department ? { ...app, department: liveDept } : app
+        }),
+      )
     } catch (error) {
       console.error("Failed to fetch leave requests:", error)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [profile])
 
   useEffect(() => {
     void loadApplications()
@@ -60,7 +79,7 @@ export function LeaveManagement({ userRole, department }: LeaveManagementProps) 
     if (
       (userRole === "supervisor" || userRole === "department_head") &&
       department &&
-      app.department.toLowerCase() !== department.toLowerCase()
+      !departmentsMatch(app.department, department)
     ) {
       return false
     }

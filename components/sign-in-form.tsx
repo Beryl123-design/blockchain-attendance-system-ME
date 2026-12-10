@@ -7,10 +7,12 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { toast } from "@/components/ui/use-toast"
 import { Toaster } from "@/components/ui/toaster"
 import { login, registerUser, isExpressMode } from "@/lib/api-client"
+import { ECG_DEPARTMENTS } from "@/lib/departments"
 import { useAuth } from "@/components/auth-provider"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { AlertCircle, CheckCircle2, LogIn, Mail, KeyRound } from "lucide-react"
@@ -78,7 +80,7 @@ export default function SignInForm() {
   const [regPassword, setRegPassword] = useState("")
   const [regConfirmPassword, setRegConfirmPassword] = useState("")
   const [regName, setRegName] = useState("")
-  const [regDepartment, setRegDepartment] = useState("")
+  const [regDepartment, setRegDepartment] = useState<string>("Engineering")
   const [regJobTitle, setRegJobTitle] = useState("")
   const [isRegistering, setIsRegistering] = useState(false)
   const [registerError, setRegisterError] = useState<string | null>(null)
@@ -363,12 +365,18 @@ export default function SignInForm() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-1.5">
                   <Label htmlFor="reg-department" className="text-navy">Department</Label>
-                  <Input
-                    id="reg-department"
-                    value={regDepartment}
-                    onChange={(e) => setRegDepartment(e.target.value)}
-                    placeholder="Operations"
-                  />
+                  <Select value={regDepartment} onValueChange={setRegDepartment}>
+                    <SelectTrigger id="reg-department">
+                      <SelectValue placeholder="Select department" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ECG_DEPARTMENTS.map((dept) => (
+                        <SelectItem key={dept} value={dept}>
+                          {dept}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="grid gap-1.5">
                   <Label htmlFor="reg-job-title" className="text-navy">Job Title</Label>
@@ -376,7 +384,7 @@ export default function SignInForm() {
                     id="reg-job-title"
                     value={regJobTitle}
                     onChange={(e) => setRegJobTitle(e.target.value)}
-                    placeholder="Technician"
+                    placeholder="e.g. Electrical Engineer"
                   />
                 </div>
               </div>

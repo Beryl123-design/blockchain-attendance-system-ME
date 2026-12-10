@@ -18,8 +18,9 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "@/components/ui/use-toast"
-import { getIssues, updateIssue, createAuditLog, type IssueRecord } from "@/lib/api-client"
+import { getIssues, updateIssue, getUsers, createAuditLog, type AppUser, type IssueRecord } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
+import { departmentsMatch, normalizeDepartmentName } from "@/lib/departments"
 
 interface IssuesListProps {
   departmentFilter?: string
@@ -39,21 +40,37 @@ export function IssuesList({ departmentFilter, headerAction }: IssuesListProps =
   const loadIssues = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await getIssues({ allUsers: true })
-      setIssues(res.issues)
+      const [res, usersList] = await Promise.all([
+        getIssues({ allUsers: true }),
+        getUsers(profile).catch(() => [] as AppUser[]),
+      ])
+      const userDeptById = new Map<string, string>()
+      for (const u of usersList) {
+        const dept = normalizeDepartmentName(u.department)
+        if (dept) {
+          userDeptById.set(u.uid, dept)
+          userDeptById.set(u.id, dept)
+        }
+      }
+      setIssues(
+        res.issues.map((iss) => {
+          const liveDept = userDeptById.get(iss.reporterId) || normalizeDepartmentName(iss.department) || iss.department
+          return liveDept !== iss.department ? { ...iss, department: liveDept } : iss
+        }),
+      )
     } catch (error) {
       console.error("Failed to fetch issues:", error)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [profile])
 
   useEffect(() => {
     void loadIssues()
   }, [loadIssues])
 
   const scopedIssues = departmentFilter
-    ? issues.filter((issue) => issue.department.toLowerCase() === departmentFilter.toLowerCase())
+    ? issues.filter((issue) => departmentsMatch(issue.department, departmentFilter))
     : issues
 
   const filteredIssues = scopedIssues.filter((issue) => {

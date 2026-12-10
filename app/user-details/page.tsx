@@ -17,6 +17,7 @@ import {
   type AttendanceRecord,
   type LeaveApplication,
 } from "@/lib/api-client"
+import { departmentsMatch, normalizeDepartmentName } from "@/lib/departments"
 
 function UserDetailsContent() {
   const router = useRouter()
@@ -46,14 +47,14 @@ function UserDetailsContent() {
           target.uid !== profile.uid &&
           target.id !== profile.id
         ) {
-          const sameDept =
-            Boolean(profile.department) &&
-            target.department.trim().toLowerCase() === profile.department.trim().toLowerCase()
+          const sameDept = departmentsMatch(target.department, profile.department)
           if (!sameDept || target.role === "admin" || target.role === "hr") {
             target = null
           }
         }
-        setUserData(target)
+        setUserData(
+          target ? { ...target, department: normalizeDepartmentName(target.department) || target.department } : null,
+        )
 
         if (target) {
           const isPrivileged = profile ? ["admin", "hr", "supervisor"].includes(profile.role) : false

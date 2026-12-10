@@ -12,7 +12,9 @@ import { cn } from "@/lib/utils"
 import { format } from "date-fns"
 import { toast } from "@/components/ui/use-toast"
 import { Toaster } from "@/components/ui/toaster"
-import { getAttendanceRecords, type AttendanceRecord } from "@/lib/api-client"
+import { getAttendanceRecords, getUsers, type AppUser, type AttendanceRecord } from "@/lib/api-client"
+import { useAuth } from "@/components/auth-provider"
+import { departmentsMatch, normalizeDepartmentName } from "@/lib/departments"
 
 interface AttendanceReportProps {
   lockedDepartment?: string
@@ -20,6 +22,7 @@ interface AttendanceReportProps {
 }
 
 export function AttendanceReport({ lockedDepartment, allowedUserIds }: AttendanceReportProps = {}) {
+  const { profile } = useAuth()
   const [date, setDate] = useState<Date | undefined>(undefined)
   const [department, setDepartment] = useState<string>(lockedDepartment || "all")
   const [records, setRecords] = useState<AttendanceRecord[]>([])
@@ -34,14 +37,29 @@ export function AttendanceReport({ lockedDepartment, allowedUserIds }: Attendanc
   const fetchRecords = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await getAttendanceRecords({ allUsers: true })
-      setRecords(res.records)
+      const [res, usersList] = await Promise.all([
+        getAttendanceRecords({ allUsers: true }),
+        getUsers(profile).catch(() => [] as AppUser[]),
+      ])
+      const userDeptById = new Map<string, string>()
+      for (const u of usersList) {
+        const dept = normalizeDepartmentName(u.department)
+        if (dept) {
+          userDeptById.set(u.uid, dept)
+          userDeptById.set(u.id, dept)
+        }
+      }
+      const syncedRecords = res.records.map((rec) => {
+        const liveDept = userDeptById.get(rec.userId) || normalizeDepartmentName(rec.department) || rec.department
+        return liveDept !== rec.department ? { ...rec, department: liveDept } : rec
+      })
+      setRecords(syncedRecords)
     } catch (error) {
       console.error("Failed to fetch attendance report:", error)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [profile])
 
   useEffect(() => {
     void fetchRecords()
@@ -54,15 +72,17 @@ export function AttendanceReport({ lockedDepartment, allowedUserIds }: Attendanc
       return allowedIdSet.has(record.userId)
     }
     if (lockedDepartment) {
-      return record.department.toLowerCase() === lockedDepartment.toLowerCase()
+      return departmentsMatch(record.department, lockedDepartment)
     }
     return true
   })
 
-  const departments = Array.from(new Set(scopedRecords.map((r) => r.department).filter(Boolean)))
+  const departments = Array.from(
+    new Set(scopedRecords.map((r) => normalizeDepartmentName(r.department) || r.department).filter(Boolean)),
+  )
 
   const filteredData = scopedRecords.filter((record) => {
-    if (!lockedDepartment && department !== "all" && record.department.toLowerCase() !== department.toLowerCase()) {
+    if (!lockedDepartment && department !== "all" && !departmentsMatch(record.department, department)) {
       return false
     }
     if (date) {

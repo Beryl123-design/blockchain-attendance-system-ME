@@ -32,23 +32,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { getUsers, updateUser, deleteUser, createAuditLog, type AppUser } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
-
-const departments = [
-  "Engineering",
-  "Customer Service",
-  "Finance",
-  "Human Resources",
-  "Operations",
-  "Technical Services",
-  "Metering",
-  "Distribution",
-  "Commercial",
-  "Information Technology",
-  "Legal",
-  "Procurement",
-  "Administration",
-  "General",
-]
+import { getDepartmentOptions, normalizeDepartmentName } from "@/lib/departments"
 
 const roles: { value: AppUser["role"]; label: string }[] = [
   { value: "employee", label: "Employee" },
@@ -58,7 +42,7 @@ const roles: { value: AppUser["role"]; label: string }[] = [
 ]
 
 export function UsersList() {
-  const { profile } = useAuth()
+  const { profile, refreshProfile } = useAuth()
   const [searchTerm, setSearchTerm] = useState("")
   const [users, setUsers] = useState<AppUser[]>([])
   const [loading, setLoading] = useState(true)
@@ -163,15 +147,18 @@ export function UsersList() {
       const updated = await updateUser(userToEdit.id, {
         name: userToEdit.name,
         email: userToEdit.email,
-        department: userToEdit.department,
+        department: normalizeDepartmentName(userToEdit.department) || userToEdit.department,
         jobTitle: userToEdit.jobTitle,
         role: userToEdit.role,
         status: userToEdit.status,
       })
       setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)))
+      if (profile && (updated.id === profile.id || updated.uid === profile.uid)) {
+        await refreshProfile().catch(() => {})
+      }
       await createAuditLog({
         eventType: "User Management",
-        description: `Updated user ${updated.name} (${updated.role}, ${updated.status})`,
+        description: `Updated user ${updated.name} (${updated.department}, ${updated.role}, ${updated.status})`,
         userRole: profile?.role,
         userName: profile?.name,
         userEmail: profile?.email,
@@ -256,7 +243,7 @@ export function UsersList() {
                 <TableRow key={user.id}>
                   <TableCell className="font-medium">{user.name}</TableCell>
                   <TableCell>{user.email}</TableCell>
-                  <TableCell>{user.department}</TableCell>
+                  <TableCell>{normalizeDepartmentName(user.department) || user.department}</TableCell>
                   <TableCell>{user.jobTitle}</TableCell>
                   <TableCell className="capitalize">{user.role}</TableCell>
                   <TableCell>
@@ -273,7 +260,10 @@ export function UsersList() {
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem
                           onClick={() => {
-                            setUserToEdit(user)
+                            setUserToEdit({
+                              ...user,
+                              department: normalizeDepartmentName(user.department) || user.department,
+                            })
                             setIsEditDialogOpen(true)
                           }}
                         >
@@ -360,12 +350,15 @@ export function UsersList() {
               </div>
               <div className="grid grid-cols-4 items-center gap-4">
                 <Label htmlFor="edit-dept" className="text-right">Department</Label>
-                <Select value={userToEdit.department} onValueChange={(value) => handleEditChange("department", value)}>
+                <Select
+                  value={normalizeDepartmentName(userToEdit.department)}
+                  onValueChange={(value) => handleEditChange("department", value)}
+                >
                   <SelectTrigger id="edit-dept" className="col-span-3">
-                    <SelectValue placeholder="Select department" />
+                    <SelectValue placeholder="Select ECG department" />
                   </SelectTrigger>
                   <SelectContent>
-                    {Array.from(new Set([...departments, userToEdit.department].filter(Boolean))).map((dept) => (
+                    {getDepartmentOptions(userToEdit.department).map((dept) => (
                       <SelectItem key={dept} value={dept}>
                         {dept}
                       </SelectItem>

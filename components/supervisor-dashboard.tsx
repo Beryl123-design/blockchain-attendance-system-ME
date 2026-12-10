@@ -56,6 +56,7 @@ import {
   type AttendanceRecord,
   type AuditLogRecord,
 } from "@/lib/api-client"
+import { departmentsMatch, isUnassignedDepartment, normalizeDepartmentName } from "@/lib/departments"
 
 interface SupervisorSettings {
   emailNotifications: boolean
@@ -111,14 +112,14 @@ export function SupervisorDashboard() {
         userById.set(u.id, u)
       }
 
-      const supervisorDept = (profile.department || "").trim().toLowerCase()
+      const supervisorDept = normalizeDepartmentName(profile.department)
 
       // Strict departmental RBAC: a supervisor only manages non-admin, non-HR employees in their own department.
       // Never fall back to users in other departments or system admins.
       const deptTeam = allUsers.filter((u) => {
         if (u.uid === profile.uid || u.id === profile.id) return false
         if (u.role !== "employee") return false
-        return Boolean(supervisorDept) && u.department.trim().toLowerCase() === supervisorDept
+        return departmentsMatch(u.department, supervisorDept)
       })
 
       const teamIdSet = new Set<string>()
@@ -146,16 +147,15 @@ export function SupervisorDashboard() {
           const member = userById.get(r.userId)
           if (member && (member.role === "admin" || member.role === "hr")) return false
 
-          const effectiveDept = (member?.department || r.department || "").trim().toLowerCase()
-          const isSameDept = Boolean(supervisorDept) && effectiveDept === supervisorDept
-          const isUnassignedGeneral = !effectiveDept || effectiveDept === "general"
+          const effectiveDept = normalizeDepartmentName(member?.department || r.department)
+          const isSameDept = departmentsMatch(effectiveDept, supervisorDept)
+          const isUnassignedGeneral = isUnassignedDepartment(effectiveDept)
           return isSameDept || isUnassignedGeneral
         })
         .map((r) => {
           const member = userById.get(r.userId)
-          return member?.department && member.department !== r.department
-            ? { ...r, department: member.department }
-            : r
+          const liveDept = normalizeDepartmentName(member?.department || r.department) || r.department
+          return liveDept !== r.department ? { ...r, department: liveDept } : r
         })
       setPendingFieldShifts(pendingShifts)
 
@@ -300,7 +300,7 @@ export function SupervisorDashboard() {
 
   const userName = profile?.name || "Supervisor"
   const userEmail = profile?.email || ""
-  const userDepartment = profile?.department || "General"
+  const userDepartment = normalizeDepartmentName(profile?.department) || "Engineering"
 
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },

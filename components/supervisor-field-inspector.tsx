@@ -38,6 +38,7 @@ import {
   type SchedulePolicy,
 } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
+import { departmentsMatch, isUnassignedDepartment, normalizeDepartmentName } from "@/lib/departments"
 
 // ECG Accra West Regional Office (Avenor HQ) reference coordinates
 const AVENOR_HQ_LAT = 5.5718
@@ -263,7 +264,7 @@ export function SupervisorFieldInspector({
         userById.set(u.id, u)
       }
 
-      const targetDept = (departmentFilter || "").trim().toLowerCase()
+      const targetDept = normalizeDepartmentName(departmentFilter)
       const filtered = attRes.records
         .filter((r) => {
           if (!isFieldRecord(r)) return false
@@ -273,9 +274,9 @@ export function SupervisorFieldInspector({
             const member = userById.get(r.userId)
             if (member && (member.role === "admin" || member.role === "hr")) return false
 
-            const effectiveDept = (member?.department || r.department || "").trim().toLowerCase()
-            const isSameDept = Boolean(targetDept) && effectiveDept === targetDept
-            const isUnassignedGeneral = !effectiveDept || effectiveDept === "general"
+            const effectiveDept = normalizeDepartmentName(member?.department || r.department)
+            const isSameDept = departmentsMatch(effectiveDept, targetDept)
+            const isUnassignedGeneral = isUnassignedDepartment(effectiveDept)
             if (!isSameDept && !isUnassignedGeneral) {
               return false
             }
@@ -284,8 +285,9 @@ export function SupervisorFieldInspector({
         })
         .map((r) => {
           const member = userById.get(r.userId)
-          if (member?.department && member.department !== r.department) {
-            return { ...r, department: member.department }
+          const liveDept = normalizeDepartmentName(member?.department || r.department) || r.department
+          if (liveDept !== r.department) {
+            return { ...r, department: liveDept }
           }
           return r
         })

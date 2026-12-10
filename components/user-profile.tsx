@@ -21,8 +21,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useAuth } from "@/components/auth-provider"
 import { updateUser, createAuditLog } from "@/lib/api-client"
+import { getDepartmentOptions, normalizeDepartmentName } from "@/lib/departments"
 
 interface UserProfileProps {
   isEditable?: boolean
@@ -51,7 +53,7 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
     setProfileData({
       name: profile.name || "",
       email: profile.email || "",
-      department: profile.department || "",
+      department: normalizeDepartmentName(profile.department) || "",
       jobTitle: profile.jobTitle || "",
       joinDate: profile.joinDate || new Date().toISOString().split("T")[0],
       phoneNumber: profile.phoneNumber || "",
@@ -76,7 +78,7 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
     try {
       await updateUser(profile.id, {
         name: profileData.name,
-        ...(canEditDepartment ? { department: profileData.department } : {}),
+        ...(canEditDepartment ? { department: normalizeDepartmentName(profileData.department) || profileData.department } : {}),
         jobTitle: profileData.jobTitle,
         joinDate: profileData.joinDate,
         phoneNumber: profileData.phoneNumber,
@@ -239,10 +241,24 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
                   Department
                 </Label>
                 {isEditing && canEditDepartment ? (
-                  <Input id="department" name="department" value={profileData.department} onChange={handleInputChange} className="border-steel-blue/50" />
+                  <Select
+                    value={normalizeDepartmentName(profileData.department)}
+                    onValueChange={(value) => setProfileData((prev) => ({ ...prev, department: value }))}
+                  >
+                    <SelectTrigger id="department" className="border-steel-blue/50">
+                      <SelectValue placeholder="Select ECG department" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {getDepartmentOptions(profileData.department).map((dept) => (
+                        <SelectItem key={dept} value={dept}>
+                          {dept}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 ) : (
                   <div className="rounded-md border border-steel-blue/30 bg-slate-50/70 p-2 flex items-center justify-between">
-                    <span>{profileData.department}</span>
+                    <span>{normalizeDepartmentName(profileData.department) || "Unassigned"}</span>
                     {isEditing && !canEditDepartment && (
                       <span className="text-[11px] text-muted-foreground">Managed by Admin / HR</span>
                     )}

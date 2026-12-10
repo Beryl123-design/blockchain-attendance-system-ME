@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { getAttendanceRecords, getLeaveApplications, getIssues, getUsers, type AppUser } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
+import { departmentsMatch, isUnassignedDepartment, normalizeDepartmentName } from "@/lib/departments"
 
 interface NotificationItem {
   id: string
@@ -33,7 +34,7 @@ export function NotificationsPanel({ onNavigate }: NotificationsPanelProps = {})
     if (!authReady || !profile) return
     const isPrivileged = ["admin", "hr", "supervisor"].includes(profile.role)
     const isSupervisor = profile.role === "supervisor"
-    const supervisorDept = (profile.department || "").trim().toLowerCase()
+    const supervisorDept = normalizeDepartmentName(profile.department)
     const nextItems: NotificationItem[] = []
 
     try {
@@ -56,9 +57,9 @@ export function NotificationsPanel({ onNavigate }: NotificationsPanelProps = {})
         const member = userById.get(userId)
         if (member && (member.role === "admin" || member.role === "hr")) return false
 
-        const effectiveDept = (member?.department || recordDept || "").trim().toLowerCase()
-        if (supervisorDept && effectiveDept === supervisorDept) return true
-        if (allowUnassignedGeneral && (!effectiveDept || effectiveDept === "general")) return true
+        const effectiveDept = normalizeDepartmentName(member?.department || recordDept)
+        if (departmentsMatch(effectiveDept, supervisorDept)) return true
+        if (allowUnassignedGeneral && isUnassignedDepartment(effectiveDept)) return true
         return false
       }
 

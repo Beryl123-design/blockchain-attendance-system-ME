@@ -20,9 +20,19 @@ import {
   ResponsiveContainer,
 } from "recharts"
 import { Calendar, Clock, Users, TrendingUp, AlertTriangle, BarChart2 } from "lucide-react"
-import { getAttendanceRecords, getLeaveApplications, type AttendanceRecord, type LeaveApplication } from "@/lib/api-client"
+import {
+  getAttendanceRecords,
+  getLeaveApplications,
+  getUsers,
+  type AppUser,
+  type AttendanceRecord,
+  type LeaveApplication,
+} from "@/lib/api-client"
+import { useAuth } from "@/components/auth-provider"
+import { departmentsMatch, normalizeDepartmentName } from "@/lib/departments"
 
 export function AnalyticsDashboard() {
+  const { profile } = useAuth()
   const [timeRange, setTimeRange] = useState("all")
   const [department, setDepartment] = useState("all")
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([])
@@ -32,18 +42,39 @@ export function AnalyticsDashboard() {
     void Promise.all([
       getAttendanceRecords({ allUsers: true }),
       getLeaveApplications({ allUsers: true }),
+      getUsers(profile).catch(() => [] as AppUser[]),
     ])
-      .then(([attRes, leaveRes]) => {
-        setAttendanceRecords(attRes.records)
-        setLeaveApplications(leaveRes.applications)
+      .then(([attRes, leaveRes, usersList]) => {
+        const userDeptById = new Map<string, string>()
+        for (const u of usersList) {
+          const dept = normalizeDepartmentName(u.department)
+          if (dept) {
+            userDeptById.set(u.uid, dept)
+            userDeptById.set(u.id, dept)
+          }
+        }
+        setAttendanceRecords(
+          attRes.records.map((rec) => {
+            const liveDept = userDeptById.get(rec.userId) || normalizeDepartmentName(rec.department) || rec.department
+            return liveDept !== rec.department ? { ...rec, department: liveDept } : rec
+          }),
+        )
+        setLeaveApplications(
+          leaveRes.applications.map((app) => {
+            const liveDept = userDeptById.get(app.userId) || normalizeDepartmentName(app.department) || app.department
+            return liveDept !== app.department ? { ...app, department: liveDept } : app
+          }),
+        )
       })
       .catch((error) => console.error("Failed to fetch analytics data:", error))
-  }, [])
+  }, [profile])
 
-  const departments = Array.from(new Set(attendanceRecords.map((r) => r.department).filter(Boolean)))
+  const departments = Array.from(
+    new Set(attendanceRecords.map((r) => normalizeDepartmentName(r.department) || r.department).filter(Boolean)),
+  )
 
   const filteredRecords = attendanceRecords.filter((record) => {
-    if (department !== "all" && record.department.toLowerCase() !== department.toLowerCase()) {
+    if (department !== "all" && !departmentsMatch(record.department, department)) {
       return false
     }
     const recordDate = new Date(record.date + "T00:00:00")

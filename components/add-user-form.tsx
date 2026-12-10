@@ -12,25 +12,12 @@ import { toast } from "@/components/ui/use-toast"
 import { Toaster } from "@/components/ui/toaster"
 import { createUser, getUsers, createAuditLog, type AppUser } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
+import { ECG_DEPARTMENTS } from "@/lib/departments"
 import { CheckCircle2, Copy, Eye, EyeOff, RefreshCw, X } from "lucide-react"
 
 export type User = AppUser
 
-const departments = [
-  "Engineering",
-  "Customer Service",
-  "Finance",
-  "Human Resources",
-  "Operations",
-  "Technical Services",
-  "Metering",
-  "Distribution",
-  "Commercial",
-  "Information Technology",
-  "Legal",
-  "Procurement",
-  "Administration",
-]
+const departments = ECG_DEPARTMENTS
 
 const allRoles = [
   { value: "employee", label: "Employee" },
