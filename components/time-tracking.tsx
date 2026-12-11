@@ -56,6 +56,7 @@ import { useAuth } from "@/components/auth-provider"
 interface TimeTrackingProps {
   employeeRole: "executive" | "department_head" | "employee" | "supervisor" | "hr" | "admin"
   onAttendanceChange?: () => void
+  officeOnly?: boolean
 }
 
 type ShiftStatus = "out" | "in" | "field_work" | "emergency" | "break" | "overtime"
@@ -129,7 +130,7 @@ function parseManualCoord(raw: string, min: number, max: number): number | null 
   return Math.round(num * 1_000_000) / 1_000_000
 }
 
-export function TimeTracking({ employeeRole, onAttendanceChange }: TimeTrackingProps) {
+export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = false }: TimeTrackingProps) {
   const { profile } = useAuth()
   const [initializing, setInitializing] = useState(true)
   const [status, setStatus] = useState<ShiftStatus>("out")
@@ -1212,35 +1213,37 @@ export function TimeTracking({ employeeRole, onAttendanceChange }: TimeTrackingP
           ) : (
             /* ==================== STATE 1: READY TO CLOCK IN ==================== */
             <div className="space-y-4">
-              <div className="space-y-2">
-                <Label className="text-xs font-medium text-slate-600">Duty Assignment</Label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {(["office", "field_work", "emergency_callout"] as AttendanceDutyMode[]).map((mode) => {
-                    const meta = DUTY_META[mode]
-                    const Icon = meta.icon
-                    const isSelected = selectedDutyMode === mode
-                    return (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => handleSelectDutyMode(mode)}
-                        className={cn(
-                          "flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-steel-blue",
-                          isSelected
-                            ? meta.activeSurface
-                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
-                        )}
-                      >
-                        <Icon className={cn("h-4 w-4 shrink-0 mt-0.5", meta.accentText)} />
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold">{meta.label}</div>
-                          <div className="text-[11px] text-muted-foreground mt-0.5">{meta.shortDesc}</div>
-                        </div>
-                      </button>
-                    )
-                  })}
+              {!officeOnly && (
+                <div className="space-y-2">
+                  <Label className="text-xs font-medium text-slate-600">Duty Assignment</Label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {(["office", "field_work", "emergency_callout"] as AttendanceDutyMode[]).map((mode) => {
+                      const meta = DUTY_META[mode]
+                      const Icon = meta.icon
+                      const isSelected = selectedDutyMode === mode
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => handleSelectDutyMode(mode)}
+                          className={cn(
+                            "flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-steel-blue",
+                            isSelected
+                              ? meta.activeSurface
+                              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
+                          )}
+                        >
+                          <Icon className={cn("h-4 w-4 shrink-0 mt-0.5", meta.accentText)} />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold">{meta.label}</div>
+                            <div className="text-[11px] text-muted-foreground mt-0.5">{meta.shortDesc}</div>
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {selectedDutyMode === "field_work" && (
                 <div className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-sky-950">

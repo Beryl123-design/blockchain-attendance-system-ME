@@ -24,7 +24,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useAuth } from "@/components/auth-provider"
 import { updateUser, createAuditLog } from "@/lib/api-client"
-import { getDepartmentOptions, normalizeDepartmentName } from "@/lib/departments"
+import { getDepartmentOptions, getJobTitlePlaceholder, isEffectiveHR, normalizeDepartmentName } from "@/lib/departments"
 
 interface UserProfileProps {
   isEditable?: boolean
@@ -70,7 +70,8 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
     setProfileData((prev) => ({ ...prev, [name]: value }))
   }
 
-  const canEditDepartment = profile?.role === "admin" || profile?.role === "hr"
+  const canEditDepartment =
+    profile?.role === "admin" || isEffectiveHR(profile?.role, profile?.department)
 
   const handleSaveProfile = async () => {
     if (!profile) return
@@ -272,7 +273,14 @@ export function UserProfile({ isEditable = true }: UserProfileProps) {
                   Job Title
                 </Label>
                 {isEditing ? (
-                  <Input id="jobTitle" name="jobTitle" value={profileData.jobTitle} onChange={handleInputChange} className="border-steel-blue/50" />
+                  <Input
+                    id="jobTitle"
+                    name="jobTitle"
+                    placeholder={getJobTitlePlaceholder(profileData.department)}
+                    value={profileData.jobTitle}
+                    onChange={handleInputChange}
+                    className="border-steel-blue/50"
+                  />
                 ) : (
                   <div className="rounded-md border border-steel-blue/30 p-2">{profileData.jobTitle}</div>
                 )}

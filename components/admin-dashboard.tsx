@@ -1,7 +1,6 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -115,7 +114,6 @@ interface AdminDashboardProps {
 }
 
 export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
-  const router = useRouter()
   const { profile, signOutUser } = useAuth()
   const [activeTab, setActiveTab] = useState("dashboard")
   const [showEmployeeList, setShowEmployeeList] = useState<string | null>(null)
@@ -184,7 +182,9 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
       }).catch(() => {})
     }
     await signOutUser()
-    router.replace("/")
+    if (typeof window !== "undefined") {
+      window.location.replace("/")
+    }
   }
 
   const handleSaveSettings = async () => {

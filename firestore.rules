@@ -60,7 +60,22 @@ service cloud.firestore {
     }
 
     function isHR() {
-      return hasUserProfile() && currentUserDoc().data.role == 'hr';
+      return hasUserProfile() && (
+        currentUserDoc().data.role == 'hr'
+        || (currentUserDoc().data.role == 'supervisor' && currentUserDoc().data.department == 'Human Resources')
+      );
+    }
+
+    function isFinanceHead() {
+      return hasUserProfile()
+        && currentUserDoc().data.role == 'supervisor'
+        && currentUserDoc().data.department == 'Finance';
+    }
+
+    function isAuditHead() {
+      return hasUserProfile()
+        && currentUserDoc().data.role == 'supervisor'
+        && currentUserDoc().data.department == 'Internal Audit';
     }
 
     function isSupervisor() {
@@ -542,8 +557,8 @@ service cloud.firestore {
     }
 
     match /payrolls/{payrollId} {
-      allow get: if isSignedIn() && isValidId(payrollId) && (isAdmin() || isHR());
-      allow list: if isSignedIn() && (isAdmin() || isHR()) && existing().status in ['draft', 'finalized', 'processed'];
+      allow get: if isSignedIn() && isValidId(payrollId) && (isAdmin() || isHR() || isFinanceHead() || isAuditHead());
+      allow list: if isSignedIn() && (isAdmin() || isHR() || isFinanceHead() || isAuditHead()) && existing().status in ['draft', 'finalized', 'processed'];
 
       allow create: if isSignedIn()
         && isValidId(payrollId)
@@ -551,7 +566,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().createdBy == request.auth.uid
-        && (isAdmin() || isHR());
+        && (isAdmin() || isHR() || isFinanceHead());
 
       allow update: if isSignedIn()
         && isValidId(payrollId)
@@ -562,7 +577,7 @@ service cloud.firestore {
         && (
           isAdmin()
           || (
-            isHR()
+            (isHR() || isFinanceHead())
             && existing().status != 'finalized'
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'status', 'totalAmount', 'employeeCount', 'updatedAt'

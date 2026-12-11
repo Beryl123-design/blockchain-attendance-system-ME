@@ -2,9 +2,9 @@
 
 import { useEffect } from "react"
 import dynamic from "next/dynamic"
-import { useRouter } from "next/navigation"
 import { useAuth } from "@/components/auth-provider"
-import { isExpressMode, type AppUser } from "@/lib/api-client"
+import { type AppUser } from "@/lib/api-client"
+import { isEffectiveHR } from "@/lib/departments"
 import { Button } from "@/components/ui/button"
 
 function DashboardLoadingFallback() {
@@ -47,18 +47,15 @@ const ROLES: { value: AppUser["role"]; label: string }[] = [
 ]
 
 export default function DashboardWrapper() {
-  const router = useRouter()
   const { authReady, loading, firebaseUser, profile, activeRole, setPreviewRole } = useAuth()
 
   useEffect(() => {
     if (authReady && !loading && !firebaseUser && !profile) {
-      if (isExpressMode()) {
-        router.replace("/")
-      } else if (typeof window !== "undefined") {
+      if (typeof window !== "undefined") {
         window.location.replace("/")
       }
     }
-  }, [authReady, loading, firebaseUser, profile, router])
+  }, [authReady, loading, firebaseUser, profile])
 
   if (!authReady || loading || !profile || !activeRole) {
     return (
@@ -76,7 +73,7 @@ export default function DashboardWrapper() {
       if (activeRole === "admin") return <AdminDashboard onSwitchView={(role) => setPreviewRole(role)} />
       return <AdminRoleMonitor roleView={activeRole} onReturnToAdmin={() => setPreviewRole(null)} />
     }
-    if (activeRole === "hr") return <HRDashboard />
+    if (isEffectiveHR(activeRole, profile.department)) return <HRDashboard />
     if (activeRole === "supervisor") return <SupervisorDashboard />
     return <EmployeeDashboard />
   }

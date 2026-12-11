@@ -2,7 +2,6 @@
 
 import type React from "react"
 import { useState, useEffect, useRef } from "react"
-import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -12,7 +11,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { toast } from "@/components/ui/use-toast"
 import { Toaster } from "@/components/ui/toaster"
 import { login, registerUser, isExpressMode } from "@/lib/api-client"
-import { ECG_DEPARTMENTS } from "@/lib/departments"
+import { ECG_DEPARTMENTS, getJobTitlePlaceholder } from "@/lib/departments"
 import { useAuth } from "@/components/auth-provider"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { AlertCircle, CheckCircle2, LogIn, Mail, KeyRound } from "lucide-react"
@@ -53,7 +52,6 @@ function formatAuthError(error: unknown, fallback: string): string {
 }
 
 export default function SignInForm() {
-  const router = useRouter()
   const {
     authReady,
     loading,
@@ -90,13 +88,11 @@ export default function SignInForm() {
   useEffect(() => {
     if (authReady && !loading && profile && !hasRedirectedRef.current) {
       hasRedirectedRef.current = true
-      if (expressMode) {
-        router.replace("/dashboard")
-      } else if (typeof window !== "undefined") {
+      if (typeof window !== "undefined") {
         window.location.replace("/dashboard")
       }
     }
-  }, [authReady, loading, profile, expressMode, router])
+  }, [authReady, loading, profile])
 
   useEffect(() => {
     setLoginError(null)
@@ -384,7 +380,7 @@ export default function SignInForm() {
                     id="reg-job-title"
                     value={regJobTitle}
                     onChange={(e) => setRegJobTitle(e.target.value)}
-                    placeholder="e.g. Electrical Engineer"
+                    placeholder={getJobTitlePlaceholder(regDepartment)}
                   />
                 </div>
               </div>

@@ -1,7 +1,6 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -30,6 +29,10 @@ import {
   Briefcase,
   Zap,
   Clock,
+  DollarSign,
+  ShieldCheck,
+  ExternalLink,
+  Loader2,
 } from "lucide-react"
 import { TimeTracking } from "@/components/time-tracking"
 import { AttendanceHistory } from "@/components/attendance-history"
@@ -37,6 +40,8 @@ import { RecentShiftsStrip } from "@/components/recent-shifts-strip"
 import { LeaveManagement } from "@/components/leave-management"
 import { SupervisorFieldInspector } from "@/components/supervisor-field-inspector"
 import { AttendanceReport } from "@/components/attendance-report"
+import { PayrollManagement } from "@/components/payroll-management"
+import { BlockchainLedgerCard } from "@/components/blockchain-ledger-card"
 import { UserProfile } from "@/components/user-profile"
 import { ReportIssueForm } from "@/components/report-issue-form"
 import { IssuesList } from "@/components/issues-list"
@@ -46,17 +51,28 @@ import { useAuth } from "@/components/auth-provider"
 import {
   getUsers,
   getAttendanceRecords,
+  getLeaveApplications,
+  getIssues,
+  getPayrolls,
+  verifyAttendanceRecord,
   reviewAttendanceApproval,
   getAuditLogs,
   getSettings,
   saveSettings,
   createAuditLog,
-  isExpressMode,
   type AppUser,
   type AttendanceRecord,
+  type LeaveApplication,
+  type IssueRecord,
+  type PayrollRecord,
   type AuditLogRecord,
 } from "@/lib/api-client"
-import { departmentsMatch, isUnassignedDepartment, normalizeDepartmentName } from "@/lib/departments"
+import {
+  departmentsMatch,
+  getDepartmentDashboardProfile,
+  isUnassignedDepartment,
+  normalizeDepartmentName,
+} from "@/lib/departments"
 
 interface SupervisorSettings {
   emailNotifications: boolean
@@ -78,30 +94,47 @@ function formatShiftTime(iso: string | null | undefined): string {
 }
 
 export function SupervisorDashboard() {
-  const router = useRouter()
   const { profile, signOutUser, setSelectedUserDetail } = useAuth()
   const [activeTab, setActiveTab] = useState("dashboard")
   const [selectedInspectorShiftId, setSelectedInspectorShiftId] = useState<string | null>(null)
+  const [allUsersList, setAllUsersList] = useState<AppUser[]>([])
   const [teamMembers, setTeamMembers] = useState<AppUser[]>([])
   const [todayTeamAttendance, setTodayTeamAttendance] = useState<AttendanceRecord[]>([])
+  const [allAttendanceRecords, setAllAttendanceRecords] = useState<AttendanceRecord[]>([])
   const [myAttendanceRecords, setMyAttendanceRecords] = useState<AttendanceRecord[]>([])
   const [pendingFieldShifts, setPendingFieldShifts] = useState<AttendanceRecord[]>([])
+  const [pendingTeamLeavesCount, setPendingTeamLeavesCount] = useState(0)
+  const [openIssuesCount, setOpenIssuesCount] = useState(0)
+  const [payrolls, setPayrolls] = useState<PayrollRecord[]>([])
   const [recentActivities, setRecentActivities] = useState<AuditLogRecord[]>([])
   const [settings, setSettings] = useState<SupervisorSettings>(DEFAULT_SUPERVISOR_SETTINGS)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [isSavingSettings, setIsSavingSettings] = useState(false)
   const [quickReviewId, setQuickReviewId] = useState<string | null>(null)
+  const [verifyingId, setVerifyingId] = useState<string | null>(null)
+  const [verifiedMap, setVerifiedMap] = useState<Record<string, { verified: boolean; anchoredOnChain: boolean }>>({})
 
   const today = new Date().toISOString().split("T")[0]
+  const currentMonth = today.slice(0, 7)
+
+  const userName = profile?.name || "Department Head"
+  const userEmail = profile?.email || ""
+  const userDepartment = normalizeDepartmentName(profile?.department) || "Engineering"
+  const deptProfile = getDepartmentDashboardProfile(userDepartment)
 
   const loadData = useCallback(async () => {
     if (!profile) return
     setIsRefreshing(true)
     try {
-      const [allUsers, attRes, allAttRes, logs, savedSettings] = await Promise.all([
+      const [allUsers, attRes, allAttRes, leavesRes, issuesRes, payrollList, logs, savedSettings] = await Promise.all([
         getUsers(profile),
         getAttendanceRecords({ allUsers: true, date: today }),
         getAttendanceRecords({ allUsers: true }),
+        getLeaveApplications({ allUsers: true }).catch(() => ({ applications: [] as LeaveApplication[] })),
+        getIssues({ allUsers: true }).catch(() => ({ issues: [] as IssueRecord[] })),
+        deptProfile.showPayrollReview || deptProfile.showIntegrityAudit
+          ? getPayrolls().catch(() => [] as PayrollRecord[])
+          : Promise.resolve([] as PayrollRecord[]),
         getAuditLogs({ allUsers: true, max: 40 }),
         getSettings<SupervisorSettings>(`user_${profile.uid}`, DEFAULT_SUPERVISOR_SETTINGS),
       ])
@@ -114,8 +147,7 @@ export function SupervisorDashboard() {
 
       const supervisorDept = normalizeDepartmentName(profile.department)
 
-      // Strict departmental RBAC: a supervisor only manages non-admin, non-HR employees in their own department.
-      // Never fall back to users in other departments or system admins.
+      // Strict departmental RBAC: a department head manages non-admin, non-HR employees in their own department.
       const deptTeam = allUsers.filter((u) => {
         if (u.uid === profile.uid || u.id === profile.id) return false
         if (u.role !== "employee") return false
@@ -130,61 +162,99 @@ export function SupervisorDashboard() {
         teamEmailSet.add(member.email.toLowerCase())
       }
 
+      const syncedAllAttendance = allAttRes.records.map((r) => {
+        const member = userById.get(r.userId)
+        const liveDept = normalizeDepartmentName(member?.department || r.department) || r.department
+        return liveDept !== r.department ? { ...r, department: liveDept } : r
+      })
+
+      setAllUsersList(allUsers)
       setTeamMembers(deptTeam)
+      setAllAttendanceRecords(syncedAllAttendance)
       setTodayTeamAttendance(attRes.records.filter((r) => teamIdSet.has(r.userId)))
       setMyAttendanceRecords(
-        allAttRes.records.filter((r) => r.userId === profile.uid || r.userId === profile.id),
+        syncedAllAttendance.filter((r) => r.userId === profile.uid || r.userId === profile.id),
       )
 
-      // Pending field shifts eligible for this supervisor to inspect & approve/dismiss:
-      // staff in supervisor's department (using current profile dept) OR unassigned ("General") employees,
-      // strictly excluding self, Admins, HR, and employees assigned to other departments.
-      const pendingShifts = allAttRes.records
-        .filter((r) => {
+      // Pending field shifts (for Field Ops departments & HSE compliance)
+      if (deptProfile.showFieldInspector) {
+        const pendingShifts = syncedAllAttendance.filter((r) => {
           if (!(Boolean(r.checkOut) || r.status === "out")) return false
           if (r.approvalStatus !== "pending") return false
           if (r.userId === profile.uid || r.userId === profile.id) return false
           const member = userById.get(r.userId)
           if (member && (member.role === "admin" || member.role === "hr")) return false
 
+          if (deptProfile.fieldInspectorCrossDepartment) return true
           const effectiveDept = normalizeDepartmentName(member?.department || r.department)
-          const isSameDept = departmentsMatch(effectiveDept, supervisorDept)
-          const isUnassignedGeneral = isUnassignedDepartment(effectiveDept)
-          return isSameDept || isUnassignedGeneral
+          return departmentsMatch(effectiveDept, supervisorDept) || isUnassignedDepartment(effectiveDept)
         })
-        .map((r) => {
-          const member = userById.get(r.userId)
-          const liveDept = normalizeDepartmentName(member?.department || r.department) || r.department
-          return liveDept !== r.department ? { ...r, department: liveDept } : r
-        })
-      setPendingFieldShifts(pendingShifts)
+        setPendingFieldShifts(pendingShifts)
+      } else {
+        setPendingFieldShifts([])
+      }
 
-      // Strict departmental RBAC on Recent Team Activity:
-      // Show only activities from this department's team members or the supervisor's own operational actions.
-      const myEmail = profile.email.toLowerCase()
-      const scopedLogs = logs.filter((log) => {
-        const logEmail = (log.userEmail || "").toLowerCase()
-        if (teamIdSet.has(log.userId) || (logEmail && teamEmailSet.has(logEmail))) {
-          return true
-        }
-        if (log.userId === profile.uid || log.userId === profile.id || (logEmail && logEmail === myEmail)) {
-          return true
-        }
-        return false
+      // Pending leaves in this department
+      const pendingLeaves = leavesRes.applications.filter((lv) => {
+        if (lv.status !== "pending") return false
+        if (lv.userId === profile.uid || lv.userId === profile.id) return false
+        const member = userById.get(lv.userId)
+        if (member && (member.role === "admin" || member.role === "hr")) return false
+        const effectiveDept = normalizeDepartmentName(member?.department || lv.department)
+        return departmentsMatch(effectiveDept, supervisorDept)
       })
-      setRecentActivities(scopedLogs.slice(0, 15))
+      setPendingTeamLeavesCount(pendingLeaves.length)
+
+      // Open issues (cross-department for HSE; department-scoped for others)
+      const openIssues = issuesRes.issues.filter((iss) => {
+        if (iss.status === "solved" || iss.status === "closed") return false
+        if (deptProfile.crossDepartmentIssues) return true
+        const reporter = userById.get(iss.reporterId)
+        const effectiveDept = normalizeDepartmentName(reporter?.department || iss.department)
+        return departmentsMatch(effectiveDept, supervisorDept)
+      })
+      setOpenIssuesCount(openIssues.length)
+      setPayrolls(payrollList)
+
+      // Audit activity feed (system-wide read-only for Internal Audit; strictly department-scoped for other heads)
+      if (deptProfile.crossDepartmentActivity) {
+        setRecentActivities(logs.slice(0, 20))
+      } else {
+        const myEmail = profile.email.toLowerCase()
+        const scopedLogs = logs.filter((log) => {
+          const logEmail = (log.userEmail || "").toLowerCase()
+          if (teamIdSet.has(log.userId) || (logEmail && teamEmailSet.has(logEmail))) {
+            return true
+          }
+          if (log.userId === profile.uid || log.userId === profile.id || (logEmail && logEmail === myEmail)) {
+            return true
+          }
+          return false
+        })
+        setRecentActivities(scopedLogs.slice(0, 15))
+      }
+
       setSettings(savedSettings)
     } catch (error) {
-      console.error("Failed to load supervisor dashboard data:", error)
+      console.error("Failed to load department leadership dashboard data:", error)
       toast({
         title: "Sync Error",
-        description: "Unable to load live team metrics.",
+        description: "Unable to load live department metrics.",
         variant: "destructive",
       })
     } finally {
       setIsRefreshing(false)
     }
-  }, [profile, today])
+  }, [
+    profile,
+    today,
+    deptProfile.showFieldInspector,
+    deptProfile.fieldInspectorCrossDepartment,
+    deptProfile.showPayrollReview,
+    deptProfile.showIntegrityAudit,
+    deptProfile.crossDepartmentIssues,
+    deptProfile.crossDepartmentActivity,
+  ])
 
   useEffect(() => {
     void loadData()
@@ -194,23 +264,23 @@ export function SupervisorDashboard() {
     if (profile) {
       await createAuditLog({
         eventType: "Logout",
-        description: `${profile.name} signed out of the supervisor portal`,
+        description: `${profile.name} signed out of the ${userDepartment} leadership portal`,
         userRole: profile.role,
         userName: profile.name,
         userEmail: profile.email,
       }).catch(() => {})
     }
     await signOutUser()
-    if (isExpressMode()) {
-      router.replace("/")
-    } else if (typeof window !== "undefined") {
+    if (typeof window !== "undefined") {
       window.location.replace("/")
     }
   }
 
   const handleViewMemberDetails = (member: AppUser) => {
     setSelectedUserDetail(member)
-    router.push(`/user-details?id=${encodeURIComponent(member.id)}`)
+    if (typeof window !== "undefined") {
+      window.location.assign(`/user-details?id=${encodeURIComponent(member.id)}`)
+    }
   }
 
   const handleOpenInInspector = (recordId: string) => {
@@ -228,8 +298,8 @@ export function SupervisorDashboard() {
           : "Field Work"
       const comment =
         decision === "approved"
-          ? "Approved from Supervisor Dashboard"
-          : "Dismissed / rejected from Supervisor Dashboard"
+          ? `${categoryLabel} approved from ${userDepartment} leadership dashboard`
+          : `${categoryLabel} dismissed from ${userDepartment} leadership dashboard`
 
       await reviewAttendanceApproval(record.id, decision, comment, profile.name)
       await createAuditLog({
@@ -256,6 +326,38 @@ export function SupervisorDashboard() {
     }
   }
 
+  const handleVerifyRecord = async (recordId: string) => {
+    setVerifyingId(recordId)
+    try {
+      const res = await verifyAttendanceRecord(recordId)
+      setVerifiedMap((prev) => ({
+        ...prev,
+        [recordId]: { verified: res.verified, anchoredOnChain: Boolean(res.anchoredOnChain) },
+      }))
+      toast({
+        title: res.anchoredOnChain
+          ? "Verified on Ethereum Sepolia"
+          : res.verified
+            ? "SHA-256 Hash Verified"
+            : "Integrity Mismatch",
+        description: res.anchoredOnChain
+          ? "Attendance hash confirmed on the Sepolia AttendanceRegistry contract."
+          : res.verified
+            ? "Cryptographic SHA-256 record hash is intact."
+            : "The attendance hash did not match the stored payload.",
+        variant: res.verified ? "default" : "destructive",
+      })
+    } catch (error) {
+      toast({
+        title: "Verification Failed",
+        description: error instanceof Error ? error.message : "Could not verify attendance hash.",
+        variant: "destructive",
+      })
+    } finally {
+      setVerifyingId(null)
+    }
+  }
+
   const handleSaveSettings = async () => {
     if (!profile) return
     setIsSavingSettings(true)
@@ -263,14 +365,14 @@ export function SupervisorDashboard() {
       await saveSettings(`user_${profile.uid}`, "user", settings)
       await createAuditLog({
         eventType: "Settings Updated",
-        description: `${profile.name} updated supervisor preferences`,
+        description: `${profile.name} updated ${userDepartment} leadership preferences`,
         userRole: profile.role,
         userName: profile.name,
         userEmail: profile.email,
       })
       toast({
         title: "Settings Saved",
-        description: "Your supervisor preferences have been updated.",
+        description: "Your preferences have been updated.",
       })
     } catch (error: any) {
       toast({
@@ -293,30 +395,97 @@ export function SupervisorDashboard() {
   ).length
 
   const pendingCalloutsCount = pendingFieldShifts.length
+  const monthlyOvertimeHours = Math.round(
+    allAttendanceRecords
+      .filter((r) => r.date.startsWith(currentMonth))
+      .reduce((sum, r) => sum + (r.overtime || 0), 0) / 3600,
+  )
+  const hashedAttendanceCount = allAttendanceRecords.filter((r) => Boolean(r.blockchainHash)).length
+  const onChainAnchoredCount = allAttendanceRecords.filter((r) => Boolean(r.txHash)).length
+  const latestPayroll = payrolls[0] || null
+
   const reportAllowedUserIds = [
     ...teamMembers.flatMap((m) => [m.uid, m.id]),
     ...(profile ? [profile.uid, profile.id] : []),
   ]
 
-  const userName = profile?.name || "Supervisor"
-  const userEmail = profile?.email || ""
-  const userDepartment = normalizeDepartmentName(profile?.department) || "Engineering"
-
-  const navItems = [
+  // Build department-tailored sidebar navigation
+  const navItems: { id: string; label: string; icon: typeof LayoutDashboard }[] = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "team", label: "My Team", icon: Users },
-    {
+  ]
+
+  if (deptProfile.showFieldInspector) {
+    navItems.push({
       id: "callouts",
-      label: pendingCalloutsCount > 0 ? `Field GPS Inspector (${pendingCalloutsCount})` : "Field GPS Inspector",
+      label:
+        deptProfile.kind === "hse"
+          ? pendingCalloutsCount > 0
+            ? `Field Compliance (${pendingCalloutsCount})`
+            : "Field Compliance"
+          : pendingCalloutsCount > 0
+            ? `Field GPS Inspector (${pendingCalloutsCount})`
+            : "Field GPS Inspector",
       icon: Compass,
+    })
+  }
+
+  if (deptProfile.showPayrollReview) {
+    navItems.push({
+      id: "payroll",
+      label: "Payroll & Overtime",
+      icon: DollarSign,
+    })
+  }
+
+  if (deptProfile.showBlockchainLedger) {
+    navItems.push({
+      id: "blockchain",
+      label: deptProfile.showIntegrityAudit ? "Blockchain & Audit" : "System & Blockchain",
+      icon: ShieldCheck,
+    })
+  }
+
+  navItems.push(
+    {
+      id: "leave",
+      label: pendingTeamLeavesCount > 0 ? `Leave Approvals (${pendingTeamLeavesCount})` : "Leave Approvals",
+      icon: Calendar,
     },
-    { id: "leave", label: "Leave Approvals", icon: Calendar },
-    { id: "reports", label: "Department Reports", icon: FileText },
-    { id: "issues", label: "Team Issues", icon: AlertTriangle },
+    {
+      id: "reports",
+      label: deptProfile.crossDepartmentReports ? "Attendance Audits" : "Department Reports",
+      icon: FileText,
+    },
+    {
+      id: "issues",
+      label:
+        deptProfile.kind === "hse"
+          ? openIssuesCount > 0
+            ? `Safety & Incidents (${openIssuesCount})`
+            : "Safety & Incidents"
+          : deptProfile.kind === "it_ops"
+            ? "IT Support Issues"
+            : "Team Issues",
+      icon: AlertTriangle,
+    },
     { id: "history", label: "My Attendance", icon: History },
     { id: "profile", label: "Profile", icon: UserIcon },
     { id: "settings", label: "Settings", icon: Settings },
-  ]
+  )
+
+  const unitTypeCaption =
+    deptProfile.kind === "field_ops"
+      ? "Field & Grid Leadership"
+      : deptProfile.kind === "finance"
+        ? "Finance & Payroll Oversight"
+        : deptProfile.kind === "hse"
+          ? "Safety & Compliance Oversight"
+          : deptProfile.kind === "internal_audit"
+            ? "Read-Only Audit & Integrity"
+            : deptProfile.kind === "it_ops"
+              ? "IT Operations Leadership"
+              : "Department Leadership"
 
   return (
     <div className="flex min-h-screen bg-slate-50">
@@ -338,7 +507,7 @@ export function SupervisorDashboard() {
               <p className="font-semibold text-sm truncate">{userName}</p>
               <p className="text-xs text-muted-foreground truncate">{userEmail}</p>
               <Badge variant="outline" className="mt-1 text-[10px] bg-blue-50 text-steel-blue">
-                Supervisor · {userDepartment}
+                {deptProfile.badgeLabel}
               </Badge>
             </div>
           </div>
@@ -380,11 +549,9 @@ export function SupervisorDashboard() {
         <header className="bg-white border-b px-6 py-4 flex items-center justify-between">
           <div>
             <h1 className="text-xl font-bold text-steel-blue">
-              {navItems.find((i) => i.id === activeTab)?.label || "Supervisor Dashboard"}
+              {navItems.find((i) => i.id === activeTab)?.label || `${userDepartment} Dashboard`}
             </h1>
-            <p className="text-sm text-muted-foreground">
-              {userDepartment} oversight and team attendance verification
-            </p>
+            <p className="text-sm text-muted-foreground">{deptProfile.subtitle}</p>
           </div>
           <div className="flex items-center space-x-3">
             <Button variant="outline" size="sm" onClick={loadData} disabled={isRefreshing}>
@@ -393,7 +560,7 @@ export function SupervisorDashboard() {
             </Button>
             <NotificationsPanel
               onNavigate={(category) => {
-                if (category === "field") setActiveTab("callouts")
+                if (category === "field" && deptProfile.showFieldInspector) setActiveTab("callouts")
                 else if (category === "leave") setActiveTab("leave")
                 else setActiveTab("issues")
               }}
@@ -421,8 +588,9 @@ export function SupervisorDashboard() {
         <main className="flex-1 p-6 space-y-6">
           {activeTab === "dashboard" && (
             <>
+              {/* 4 Tailored Department KPI Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <Card>
+                <Card className="cursor-pointer hover:border-steel-blue/50 transition-colors" onClick={() => setActiveTab("team")}>
                   <CardHeader className="pb-2">
                     <CardTitle className="text-sm font-medium text-muted-foreground">Team Size</CardTitle>
                   </CardHeader>
@@ -445,22 +613,89 @@ export function SupervisorDashboard() {
                   </CardContent>
                 </Card>
 
-                <Card
-                  className="cursor-pointer transition-colors hover:border-amber-300"
-                  onClick={() => setActiveTab("callouts")}
-                >
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-sm font-medium text-muted-foreground">Pending Field Reviews</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className={`text-2xl font-bold ${pendingCalloutsCount > 0 ? "text-amber-600" : "text-navy"}`}>
-                      {pendingCalloutsCount}
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {pendingCalloutsCount > 0 ? "Awaiting GPS & timeframe sign-off" : "All field shifts reviewed"}
-                    </p>
-                  </CardContent>
-                </Card>
+                {/* Department-Specific 3rd KPI Card */}
+                {deptProfile.showFieldInspector ? (
+                  <Card
+                    className="cursor-pointer transition-colors hover:border-amber-300"
+                    onClick={() => setActiveTab("callouts")}
+                  >
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm font-medium text-muted-foreground">
+                        {deptProfile.kind === "hse" ? "Pending Field Compliance" : "Pending Field Reviews"}
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className={`text-2xl font-bold ${pendingCalloutsCount > 0 ? "text-amber-600" : "text-navy"}`}>
+                        {pendingCalloutsCount}
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {pendingCalloutsCount > 0 ? "Awaiting GPS & timeframe sign-off" : "All field shifts reviewed"}
+                      </p>
+                    </CardContent>
+                  </Card>
+                ) : deptProfile.kind === "finance" ? (
+                  <Card
+                    className="cursor-pointer transition-colors hover:border-steel-blue"
+                    onClick={() => setActiveTab("payroll")}
+                  >
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm font-medium text-muted-foreground">Monthly Overtime Logged</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="text-2xl font-bold text-navy">{monthlyOvertimeHours} hrs</div>
+                      <p className="text-xs text-muted-foreground">
+                        {payrolls.length} payroll batch{payrolls.length === 1 ? "" : "es"} on file
+                      </p>
+                    </CardContent>
+                  </Card>
+                ) : deptProfile.kind === "internal_audit" ? (
+                  <Card
+                    className="cursor-pointer transition-colors hover:border-emerald-300"
+                    onClick={() => setActiveTab("blockchain")}
+                  >
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm font-medium text-muted-foreground">Hashed Attendance Logs</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="text-2xl font-bold text-emerald-700">{hashedAttendanceCount}</div>
+                      <p className="text-xs text-muted-foreground">
+                        {onChainAnchoredCount} anchored on Sepolia
+                      </p>
+                    </CardContent>
+                  </Card>
+                ) : deptProfile.kind === "it_ops" ? (
+                  <Card
+                    className="cursor-pointer transition-colors hover:border-amber-300"
+                    onClick={() => setActiveTab("issues")}
+                  >
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm font-medium text-muted-foreground">Open IT Issues</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className={`text-2xl font-bold ${openIssuesCount > 0 ? "text-amber-600" : "text-navy"}`}>
+                        {openIssuesCount}
+                      </div>
+                      <p className="text-xs text-muted-foreground">Active tickets in IT queue</p>
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <Card
+                    className="cursor-pointer transition-colors hover:border-steel-blue"
+                    onClick={() => setActiveTab("leave")}
+                  >
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-sm font-medium text-muted-foreground">Pending Leave Requests</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className={`text-2xl font-bold ${pendingTeamLeavesCount > 0 ? "text-amber-600" : "text-navy"}`}>
+                        {pendingTeamLeavesCount}
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {pendingTeamLeavesCount > 0 ? "Awaiting your review" : "All department requests reviewed"}
+                      </p>
+                    </CardContent>
+                  </Card>
+                )}
 
                 <Card>
                   <CardHeader className="pb-2">
@@ -468,141 +703,206 @@ export function SupervisorDashboard() {
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold text-steel-blue truncate">{userDepartment}</div>
-                    <p className="text-xs text-muted-foreground">Active supervision unit</p>
+                    <p className="text-xs text-muted-foreground">{unitTypeCaption}</p>
                   </CardContent>
                 </Card>
               </div>
 
-              {/* Pending Field Shift Reviews Workbench directly on Supervisor Dashboard */}
-              <Card className={pendingFieldShifts.length > 0 ? "border-amber-200 bg-amber-50/30" : ""}>
-                <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3">
-                  <div>
-                    <CardTitle className="text-base text-navy flex items-center gap-2">
-                      <Compass className="h-4 w-4 text-steel-blue" />
-                      Pending Field Shift Reviews
-                      {pendingFieldShifts.length > 0 && (
-                        <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
-                          {pendingFieldShifts.length} awaiting review
-                        </Badge>
-                      )}
-                    </CardTitle>
-                    <CardDescription>
-                      Inspect end-of-day field GPS clock-outs and approve or dismiss them directly
-                    </CardDescription>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={() => setActiveTab("callouts")}>
-                    Open Full GPS Inspector
-                  </Button>
-                </CardHeader>
-                <CardContent>
-                  {pendingFieldShifts.length === 0 ? (
-                    <p className="text-sm text-muted-foreground py-3">
-                      No pending field clock-outs awaiting your approval right now.
-                    </p>
-                  ) : (
-                    <div className="space-y-3">
-                      {pendingFieldShifts.map((shift) => {
-                        const isEmergency = shift.dutyMode === "emergency_callout" || shift.status === "emergency"
-                        const isUnassigned = !shift.department || shift.department.toLowerCase() === "general"
-                        const isBusy = quickReviewId === shift.id
-                        return (
-                          <div
-                            key={shift.id}
-                            className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-lg border bg-white p-4"
-                          >
-                            <div className="space-y-1 min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-semibold text-sm text-navy">{shift.userName}</span>
-                                <Badge
-                                  variant="outline"
-                                  className={
-                                    isEmergency
-                                      ? "border-amber-200 bg-amber-50 text-amber-800"
-                                      : "border-sky-200 bg-sky-50 text-sky-800"
-                                  }
-                                >
-                                  {isEmergency ? (
-                                    <Zap className="mr-1 h-3 w-3" />
-                                  ) : (
-                                    <Briefcase className="mr-1 h-3 w-3" />
-                                  )}
-                                  {isEmergency ? "Emergency Call-Out" : "Field Work"}
-                                </Badge>
-                                <Badge variant="outline" className="text-[11px]">
-                                  {isUnassigned ? "General (Unassigned)" : shift.department}
-                                </Badge>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                                <span className="inline-flex items-center gap-1">
-                                  <Clock className="h-3.5 w-3.5 text-steel-blue" />
-                                  {shift.date} · {formatShiftTime(shift.checkIn)} → {formatShiftTime(shift.checkOut)}
-                                </span>
-                                <span className="inline-flex items-center gap-1">
-                                  <MapPin className="h-3.5 w-3.5 text-steel-blue" />
-                                  {shift.checkOutLocation || shift.location || "Field Site"}
-                                  {typeof shift.checkOutLatitude === "number" &&
-                                    typeof shift.checkOutLongitude === "number" && (
-                                      <span className="font-mono">
-                                        ({shift.checkOutLatitude.toFixed(4)}, {shift.checkOutLongitude.toFixed(4)})
-                                      </span>
-                                    )}
-                                </span>
-                              </div>
-                              {shift.faultNote && (
-                                <p className="text-xs text-slate-600 truncate">Note: {shift.faultNote}</p>
-                              )}
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2 shrink-0">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={isBusy}
-                                onClick={() => handleOpenInInspector(shift.id)}
-                              >
-                                <Compass className="mr-1.5 h-3.5 w-3.5" />
-                                Inspect GPS
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                                disabled={isBusy}
-                                onClick={() => void handleQuickFieldDecision(shift, "approved")}
-                              >
-                                <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-                                Approve
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="border-red-300 text-red-700 hover:bg-red-50"
-                                disabled={isBusy}
-                                onClick={() => void handleQuickFieldDecision(shift, "rejected")}
-                              >
-                                <XCircle className="mr-1.5 h-3.5 w-3.5" />
-                                Dismiss
-                              </Button>
-                            </div>
-                          </div>
-                        )
-                      })}
+              {/* Department-Specific Leadership Workbench Card */}
+              {deptProfile.showFieldInspector && (
+                <Card className={pendingFieldShifts.length > 0 ? "border-amber-200 bg-amber-50/30" : ""}>
+                  <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3">
+                    <div>
+                      <CardTitle className="text-base text-navy flex items-center gap-2">
+                        <Compass className="h-4 w-4 text-steel-blue" />
+                        {deptProfile.kind === "hse"
+                          ? "Field Crew Safety & GPS Compliance Reviews"
+                          : "Pending Field Shift Reviews"}
+                        {pendingFieldShifts.length > 0 && (
+                          <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
+                            {pendingFieldShifts.length} awaiting review
+                          </Badge>
+                        )}
+                      </CardTitle>
+                      <CardDescription>
+                        {deptProfile.kind === "hse"
+                          ? "Inspect field work and emergency call-out GPS clock-outs across ECG operations"
+                          : "Inspect end-of-day field GPS clock-outs and approve or dismiss them directly"}
+                      </CardDescription>
                     </div>
-                  )}
-                </CardContent>
-              </Card>
+                    <Button variant="outline" size="sm" onClick={() => setActiveTab("callouts")}>
+                      Open Full GPS Inspector
+                    </Button>
+                  </CardHeader>
+                  <CardContent>
+                    {pendingFieldShifts.length === 0 ? (
+                      <p className="text-sm text-muted-foreground py-3">
+                        No pending field clock-outs awaiting your review right now.
+                      </p>
+                    ) : (
+                      <div className="space-y-3">
+                        {pendingFieldShifts.map((shift) => {
+                          const isEmergency = shift.dutyMode === "emergency_callout" || shift.status === "emergency"
+                          const isUnassigned = isUnassignedDepartment(shift.department)
+                          const isBusy = quickReviewId === shift.id
+                          return (
+                            <div
+                              key={shift.id}
+                              className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-lg border bg-white p-4"
+                            >
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-semibold text-sm text-navy">{shift.userName}</span>
+                                  <Badge
+                                    variant="outline"
+                                    className={
+                                      isEmergency
+                                        ? "border-amber-200 bg-amber-50 text-amber-800"
+                                        : "border-sky-200 bg-sky-50 text-sky-800"
+                                    }
+                                  >
+                                    {isEmergency ? (
+                                      <Zap className="mr-1 h-3 w-3" />
+                                    ) : (
+                                      <Briefcase className="mr-1 h-3 w-3" />
+                                    )}
+                                    {isEmergency ? "Emergency Call-Out" : "Field Work"}
+                                  </Badge>
+                                  <Badge variant="outline" className="text-[11px]">
+                                    {isUnassigned ? "General (Unassigned)" : shift.department}
+                                  </Badge>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                                  <span className="inline-flex items-center gap-1">
+                                    <Clock className="h-3.5 w-3.5 text-steel-blue" />
+                                    {shift.date} · {formatShiftTime(shift.checkIn)} → {formatShiftTime(shift.checkOut)}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <MapPin className="h-3.5 w-3.5 text-steel-blue" />
+                                    {shift.checkOutLocation || shift.location || "Field Site"}
+                                    {typeof shift.checkOutLatitude === "number" &&
+                                      typeof shift.checkOutLongitude === "number" && (
+                                        <span className="font-mono">
+                                          ({shift.checkOutLatitude.toFixed(4)}, {shift.checkOutLongitude.toFixed(4)})
+                                        </span>
+                                      )}
+                                  </span>
+                                </div>
+                                {shift.faultNote && (
+                                  <p className="text-xs text-slate-600 truncate">Note: {shift.faultNote}</p>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={isBusy}
+                                  onClick={() => handleOpenInInspector(shift.id)}
+                                >
+                                  <Compass className="mr-1.5 h-3.5 w-3.5" />
+                                  Inspect GPS
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                                  disabled={isBusy}
+                                  onClick={() => void handleQuickFieldDecision(shift, "approved")}
+                                >
+                                  <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                                  Approve
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="border-red-300 text-red-700 hover:bg-red-50"
+                                  disabled={isBusy}
+                                  onClick={() => void handleQuickFieldDecision(shift, "rejected")}
+                                >
+                                  <XCircle className="mr-1.5 h-3.5 w-3.5" />
+                                  Dismiss
+                                </Button>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {deptProfile.kind === "finance" && (
+                <Card className="border-steel-blue/40">
+                  <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3">
+                    <div>
+                      <CardTitle className="text-base text-navy flex items-center gap-2">
+                        <DollarSign className="h-4 w-4 text-steel-blue" />
+                        Finance &amp; Payroll Reconciliation Snapshot
+                      </CardTitle>
+                      <CardDescription>
+                        Review approved staff attendance, overtime hours, and payroll batches across ECG
+                      </CardDescription>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="bg-steel-blue hover:bg-steel-blue/90 text-white"
+                      onClick={() => setActiveTab("payroll")}
+                    >
+                      Open Payroll &amp; Overtime
+                    </Button>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+                      <div className="rounded-lg border bg-slate-50 p-3">
+                        <p className="text-xs text-muted-foreground">Active ECG Workforce</p>
+                        <p className="text-lg font-bold text-navy mt-1">
+                          {allUsersList.filter((u) => u.status === "Active").length} staff
+                        </p>
+                      </div>
+                      <div className="rounded-lg border bg-slate-50 p-3">
+                        <p className="text-xs text-muted-foreground">Overtime Logged ({currentMonth})</p>
+                        <p className="text-lg font-bold text-navy mt-1">{monthlyOvertimeHours} hrs</p>
+                      </div>
+                      <div className="rounded-lg border bg-slate-50 p-3">
+                        <p className="text-xs text-muted-foreground">Latest Payroll Batch</p>
+                        <p className="text-lg font-bold text-navy mt-1 capitalize">
+                          {latestPayroll ? `${latestPayroll.month} · ${latestPayroll.status}` : "No batch saved yet"}
+                        </p>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
+              {deptProfile.showBlockchainLedger && (
+                <div className="space-y-2">
+                  <BlockchainLedgerCard />
+                </div>
+              )}
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="lg:col-span-2">
-                  <TimeTracking employeeRole="supervisor" onAttendanceChange={loadData} />
+                  <TimeTracking
+                    employeeRole="supervisor"
+                    officeOnly={!deptProfile.supportsFieldDispatch}
+                    onAttendanceChange={loadData}
+                  />
                 </div>
 
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-base">Recent Team Activity</CardTitle>
-                    <CardDescription>{userDepartment} department activity</CardDescription>
+                    <CardTitle className="text-base">
+                      {deptProfile.crossDepartmentActivity ? "System Audit Trail" : "Recent Team Activity"}
+                    </CardTitle>
+                    <CardDescription>
+                      {deptProfile.crossDepartmentActivity
+                        ? "Read-only ECG audit events"
+                        : `${userDepartment} department activity`}
+                    </CardDescription>
                   </CardHeader>
                   <CardContent>
                     <div className="space-y-3 max-h-[340px] overflow-y-auto">
@@ -698,7 +998,7 @@ export function SupervisorDashboard() {
                                   {(rec.location || typeof rec.latitude === "number") && (
                                     <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
                                       <MapPin className="h-3 w-3 text-steel-blue shrink-0" />
-                                      <span>{rec.location || "Field"}</span>
+                                      <span>{rec.location || "Office"}</span>
                                       {typeof rec.latitude === "number" && typeof rec.longitude === "number" && (
                                         <span className="font-mono">
                                           ({rec.latitude.toFixed(4)}, {rec.longitude.toFixed(4)})
@@ -727,27 +1027,141 @@ export function SupervisorDashboard() {
             </Card>
           )}
 
-          {activeTab === "callouts" && (
+          {activeTab === "callouts" && deptProfile.showFieldInspector && (
             <SupervisorFieldInspector
-              departmentFilter={userDepartment}
+              departmentFilter={deptProfile.fieldInspectorCrossDepartment ? undefined : userDepartment}
               initialSelectedId={selectedInspectorShiftId}
               onReviewed={() => void loadData()}
             />
           )}
+
+          {activeTab === "payroll" && deptProfile.showPayrollReview && <PayrollManagement />}
+
+          {activeTab === "blockchain" && deptProfile.showBlockchainLedger && (
+            <div className="space-y-6">
+              <BlockchainLedgerCard />
+              {deptProfile.showIntegrityAudit && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-navy">Read-Only Attendance Hash Verification</CardTitle>
+                    <CardDescription>
+                      Audit cryptographic SHA-256 hashes and Ethereum Sepolia proofs across ECG departments
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="rounded-md border overflow-x-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Staff Member</TableHead>
+                            <TableHead>Department</TableHead>
+                            <TableHead>Date</TableHead>
+                            <TableHead>Check In / Out</TableHead>
+                            <TableHead>Proof</TableHead>
+                            <TableHead className="text-right">Verify</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {allAttendanceRecords.length === 0 ? (
+                            <TableRow>
+                              <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
+                                No attendance records available for audit yet.
+                              </TableCell>
+                            </TableRow>
+                          ) : (
+                            allAttendanceRecords.slice(0, 30).map((rec) => {
+                              const verification = verifiedMap[rec.id]
+                              return (
+                                <TableRow key={rec.id}>
+                                  <TableCell className="font-medium">{rec.userName}</TableCell>
+                                  <TableCell>{rec.department}</TableCell>
+                                  <TableCell>{rec.date}</TableCell>
+                                  <TableCell className="text-xs">
+                                    {formatShiftTime(rec.checkIn)} → {formatShiftTime(rec.checkOut)}
+                                  </TableCell>
+                                  <TableCell>
+                                    {rec.txHash ? (
+                                      <a
+                                        href={`https://sepolia.etherscan.io/tx/${rec.txHash}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 text-xs font-mono text-steel-blue hover:underline"
+                                      >
+                                        Sepolia Tx
+                                        <ExternalLink className="h-3 w-3" />
+                                      </a>
+                                    ) : rec.blockchainHash ? (
+                                      <span className="text-xs font-mono text-muted-foreground">
+                                        {rec.blockchainHash.slice(0, 12)}…
+                                      </span>
+                                    ) : (
+                                      <span className="text-xs text-muted-foreground">Not hashed</span>
+                                    )}
+                                  </TableCell>
+                                  <TableCell className="text-right">
+                                    {verification ? (
+                                      <Badge
+                                        className={
+                                          verification.verified
+                                            ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-100"
+                                            : "bg-red-100 text-red-800 hover:bg-red-100"
+                                        }
+                                      >
+                                        {verification.anchoredOnChain
+                                          ? "On-Chain Verified"
+                                          : verification.verified
+                                            ? "SHA-256 Valid"
+                                            : "Mismatch"}
+                                      </Badge>
+                                    ) : (
+                                      <Button
+                                        variant="outline"
+                                        size="sm"
+                                        disabled={verifyingId === rec.id}
+                                        onClick={() => void handleVerifyRecord(rec.id)}
+                                      >
+                                        {verifyingId === rec.id ? (
+                                          <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
+                                        ) : (
+                                          <ShieldCheck className="h-3.5 w-3.5 mr-1" />
+                                        )}
+                                        Verify
+                                      </Button>
+                                    )}
+                                  </TableCell>
+                                </TableRow>
+                              )
+                            })
+                          )}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          )}
+
           {activeTab === "history" && <AttendanceHistory />}
           {activeTab === "leave" && <LeaveManagement userRole="supervisor" department={userDepartment} />}
           {activeTab === "reports" && (
-            <AttendanceReport lockedDepartment={userDepartment} allowedUserIds={reportAllowedUserIds} />
+            <AttendanceReport
+              lockedDepartment={deptProfile.crossDepartmentReports ? undefined : userDepartment}
+              allowedUserIds={deptProfile.crossDepartmentReports ? undefined : reportAllowedUserIds}
+            />
           )}
           {activeTab === "issues" && (
-            <IssuesList departmentFilter={userDepartment} headerAction={<ReportIssueForm />} />
+            <IssuesList
+              departmentFilter={deptProfile.crossDepartmentIssues ? undefined : userDepartment}
+              headerAction={<ReportIssueForm />}
+            />
           )}
           {activeTab === "profile" && <UserProfile />}
 
           {activeTab === "settings" && (
             <Card className="max-w-2xl">
               <CardHeader>
-                <CardTitle>Supervisor Preferences</CardTitle>
+                <CardTitle>{userDepartment} Leadership Preferences</CardTitle>
                 <CardDescription>Configure team alert and notification preferences</CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">

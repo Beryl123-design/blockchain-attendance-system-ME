@@ -12,19 +12,19 @@ import { toast } from "@/components/ui/use-toast"
 import { Toaster } from "@/components/ui/toaster"
 import { createUser, getUsers, createAuditLog, type AppUser } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
-import { ECG_DEPARTMENTS } from "@/lib/departments"
+import {
+  ECG_DEPARTMENTS,
+  formatRoleLabel,
+  getAvailableRolesForDepartment,
+  getJobTitlePlaceholder,
+  resolveRoleForDepartment,
+  type UserRole,
+} from "@/lib/departments"
 import { CheckCircle2, Copy, Eye, EyeOff, RefreshCw, X } from "lucide-react"
 
 export type User = AppUser
 
 const departments = ECG_DEPARTMENTS
-
-const allRoles = [
-  { value: "employee", label: "Employee" },
-  { value: "supervisor", label: "Supervisor" },
-  { value: "hr", label: "HR Personnel" },
-  { value: "admin", label: "System Administrator" },
-]
 
 function generateTemporaryPassword(): string {
   const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -42,13 +42,21 @@ function generateTemporaryPassword(): string {
 interface CreatedCredentials {
   name: string
   email: string
-  role: string
+  department: string
+  role: UserRole
   password: string
 }
 
 export function AddUserForm() {
   const { profile } = useAuth()
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    name: string
+    email: string
+    department: string
+    jobTitle: string
+    role: UserRole
+    password: string
+  }>({
     name: "",
     email: "",
     department: "Engineering",
@@ -61,8 +69,9 @@ export function AddUserForm() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [createdCredentials, setCreatedCredentials] = useState<CreatedCredentials | null>(null)
 
-  const availableRoles =
-    profile?.role === "admin" ? allRoles : allRoles.filter((role) => role.value !== "admin")
+  const actorIsAdmin = profile?.role === "admin"
+  const availableRoles = getAvailableRolesForDepartment(formData.department, actorIsAdmin)
+  const selectedRoleOption = availableRoles.find((r) => r.value === formData.role)
 
   const refreshCount = useCallback(async () => {
     try {
@@ -83,6 +92,14 @@ export function AddUserForm() {
   }
 
   const handleSelectChange = (name: string, value: string) => {
+    if (name === "department") {
+      setFormData((prev) => ({
+        ...prev,
+        department: value,
+        role: resolveRoleForDepartment(prev.role, value, actorIsAdmin),
+      }))
+      return
+    }
     setFormData((prev) => ({ ...prev, [name]: value }))
   }
 
@@ -93,10 +110,10 @@ export function AddUserForm() {
 
   const handleCopyCredentials = async () => {
     if (!createdCredentials) return
-    const roleLabel =
-      allRoles.find((r) => r.value === createdCredentials.role)?.label || createdCredentials.role
+    const roleLabel = formatRoleLabel(createdCredentials.role, createdCredentials.department)
     const text = [
       `Name: ${createdCredentials.name}`,
+      `Department: ${createdCredentials.department}`,
       `Role: ${roleLabel}`,
       `Email: ${createdCredentials.email}`,
       `Temporary Password: ${createdCredentials.password}`,
@@ -179,6 +196,7 @@ export function AddUserForm() {
       setCreatedCredentials({
         name: created.name,
         email: created.email,
+        department: created.department,
         role: created.role,
         password: trimmedPassword,
       })
@@ -310,14 +328,14 @@ export function AddUserForm() {
               <Input
                 id="jobTitle"
                 name="jobTitle"
-                placeholder="Electrical Engineer"
+                placeholder={getJobTitlePlaceholder(formData.department)}
                 value={formData.jobTitle}
                 onChange={handleChange}
                 required
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="user-type">User Role</Label>
+              <Label htmlFor="user-type">Role in Department</Label>
               <Select value={formData.role} onValueChange={(value) => handleSelectChange("role", value)}>
                 <SelectTrigger id="user-type">
                   <SelectValue placeholder="Select user role" />
@@ -330,6 +348,9 @@ export function AddUserForm() {
                   ))}
                 </SelectContent>
               </Select>
+              {selectedRoleOption?.helper && (
+                <p className="text-xs text-muted-foreground">{selectedRoleOption.helper}</p>
+              )}
             </div>
             <div className="space-y-2">
               <div className="flex items-center justify-between">

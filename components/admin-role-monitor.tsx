@@ -1,7 +1,6 @@
 "use client"
 
 import { useState, useEffect, useCallback, useMemo } from "react"
-import { useRouter } from "next/navigation"
 import {
   Users,
   Clock,
@@ -93,7 +92,6 @@ function formatTimeShort(iso: string | null): string {
 }
 
 export function AdminRoleMonitor({ roleView, onReturnToAdmin }: AdminRoleMonitorProps) {
-  const router = useRouter()
   const { profile, signOutUser, setSelectedUserDetail } = useAuth()
 
   const defaultTab =
@@ -174,12 +172,16 @@ export function AdminRoleMonitor({ roleView, onReturnToAdmin }: AdminRoleMonitor
       }).catch(() => {})
     }
     await signOutUser()
-    router.replace("/")
+    if (typeof window !== "undefined") {
+      window.location.replace("/")
+    }
   }
 
   const handleViewUser = (user: AppUser) => {
     setSelectedUserDetail(user)
-    router.push(`/user-details?id=${encodeURIComponent(user.id)}`)
+    if (typeof window !== "undefined") {
+      window.location.assign(`/user-details?id=${encodeURIComponent(user.id)}`)
+    }
   }
 
   const handleVerifyRecord = async (recordId: string) => {

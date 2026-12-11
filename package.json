@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack -H 0.0.0.0 -p 3000",
-    "build": "next build",
+    "dev": "NEXT_TELEMETRY_DISABLED=1 next dev --turbopack -H 0.0.0.0 -p 3000",
+    "build": "NEXT_TELEMETRY_DISABLED=1 next build",
     "start": "next start -H 0.0.0.0 -p 3000",
     "lint": "ESLINT_USE_FLAT_CONFIG=true eslint -c eslint.config.mjs firestore.rules"
   },

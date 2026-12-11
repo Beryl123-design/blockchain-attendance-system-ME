@@ -1,11 +1,9 @@
 "use client"
 
 import { useEffect, useRef } from "react"
-import { useRouter } from "next/navigation"
 import { useAuth } from "@/components/auth-provider"
 
 export function SessionManager() {
-  const router = useRouter()
   const { profile, signOutUser } = useAuth()
   const lastActivityRef = useRef<number>(Date.now())
   const inactivityTimeout = 30 * 60 * 1000 // 30 minutes
@@ -35,12 +33,14 @@ export function SessionManager() {
     const interval = setInterval(async () => {
       if (Date.now() - lastActivityRef.current > inactivityTimeout) {
         await signOutUser()
-        router.replace("/")
+        if (typeof window !== "undefined") {
+          window.location.replace("/")
+        }
       }
     }, 60000)
 
     return () => clearInterval(interval)
-  }, [profile, signOutUser, router])
+  }, [profile, signOutUser])
 
   return null
 }

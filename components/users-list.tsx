@@ -32,14 +32,16 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { getUsers, updateUser, deleteUser, createAuditLog, type AppUser } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
-import { getDepartmentOptions, normalizeDepartmentName } from "@/lib/departments"
-
-const roles: { value: AppUser["role"]; label: string }[] = [
-  { value: "employee", label: "Employee" },
-  { value: "supervisor", label: "Supervisor" },
-  { value: "hr", label: "HR Personnel" },
-  { value: "admin", label: "System Administrator" },
-]
+import {
+  formatRoleLabel,
+  getAvailableRolesForDepartment,
+  getDepartmentOptions,
+  getJobTitlePlaceholder,
+  normalizeDepartmentName,
+  normalizeUserRoleAndDepartment,
+  resolveRoleForDepartment,
+  type UserRole,
+} from "@/lib/departments"
 
 export function UsersList() {
   const { profile, refreshProfile } = useAuth()
@@ -135,9 +137,49 @@ export function UsersList() {
     }
   }
 
+  const actorIsAdmin = profile?.role === "admin"
+
   const handleEditChange = (field: keyof AppUser, value: string) => {
     if (!userToEdit) return
+    if (field === "department") {
+      const nextRole = resolveRoleForDepartment(userToEdit.role, value, actorIsAdmin)
+      setUserToEdit({ ...userToEdit, department: value, role: nextRole })
+      return
+    }
     setUserToEdit({ ...userToEdit, [field]: value })
+  }
+
+  const handleSyncSavedUsers = async () => {
+    if (!profile) return
+    setIsSaving(true)
+    try {
+      let updatedCount = 0
+      for (const u of users) {
+        if (!actorIsAdmin && u.role === "admin") continue
+        const normalized = normalizeUserRoleAndDepartment(u.role, u.department)
+        if (normalized.changed || u.department !== normalized.department) {
+          await updateUser(u.id, { department: normalized.department })
+          updatedCount += 1
+        }
+      }
+      await fetchUsers()
+      await refreshProfile().catch(() => {})
+      toast({
+        title: "Saved Users Synced",
+        description:
+          updatedCount > 0
+            ? `Aligned ${updatedCount} existing user profile(s) to the updated ECG department & role structure.`
+            : "All saved user profiles are already aligned with the ECG department structure.",
+      })
+    } catch (error) {
+      toast({
+        title: "Sync Failed",
+        description: error instanceof Error ? error.message : "Could not sync saved users.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   const handleEditSubmit = async () => {
@@ -192,6 +234,17 @@ export function UsersList() {
             onChange={(e) => setSearchTerm(e.target.value)}
             className="sm:w-64"
           />
+          {actorIsAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void handleSyncSavedUsers()}
+              disabled={loading || isSaving}
+              title="Align all existing saved users with the canonical ECG department & role structure"
+            >
+              Sync Saved Users
+            </Button>
+          )}
           <Button variant="outline" size="icon" onClick={() => void fetchUsers()} disabled={loading}>
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           </Button>
@@ -245,7 +298,7 @@ export function UsersList() {
                   <TableCell>{user.email}</TableCell>
                   <TableCell>{normalizeDepartmentName(user.department) || user.department}</TableCell>
                   <TableCell>{user.jobTitle}</TableCell>
-                  <TableCell className="capitalize">{user.role}</TableCell>
+                  <TableCell>{formatRoleLabel(user.role, user.department)}</TableCell>
                   <TableCell>
                     <Badge variant={user.status === "Active" ? "default" : "secondary"}>{user.status}</Badge>
                   </TableCell>
@@ -370,6 +423,7 @@ export function UsersList() {
                 <Label htmlFor="edit-job" className="text-right">Job Title</Label>
                 <Input
                   id="edit-job"
+                  placeholder={getJobTitlePlaceholder(userToEdit.department)}
                   value={userToEdit.jobTitle}
                   onChange={(e) => handleEditChange("jobTitle", e.target.value)}
                   className="col-span-3"
@@ -377,12 +431,15 @@ export function UsersList() {
               </div>
               <div className="grid grid-cols-4 items-center gap-4">
                 <Label htmlFor="edit-role" className="text-right">Role</Label>
-                <Select value={userToEdit.role} onValueChange={(value) => handleEditChange("role", value)}>
+                <Select
+                  value={userToEdit.role}
+                  onValueChange={(value) => handleEditChange("role", value as UserRole)}
+                >
                   <SelectTrigger id="edit-role" className="col-span-3">
                     <SelectValue placeholder="Select role" />
                   </SelectTrigger>
                   <SelectContent>
-                    {roles.map((r) => (
+                    {getAvailableRolesForDepartment(userToEdit.department, actorIsAdmin).map((r) => (
                       <SelectItem key={r.value} value={r.value}>
                         {r.label}
                       </SelectItem>

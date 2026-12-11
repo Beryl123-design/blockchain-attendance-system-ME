@@ -2,25 +2,17 @@
 
 import type React from "react"
 import { createContext, useContext, useEffect, useState, useCallback, useRef } from "react"
-import {
-  onAuthStateChanged,
-  signInWithPopup,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  sendPasswordResetEmail,
-  sendEmailVerification,
-  updateProfile,
-  signOut,
-  type User as FirebaseUser,
-} from "firebase/auth"
-import { getFirebaseAuth, getGoogleProvider, testConnection } from "@/lib/firebase"
-import {
-  type AppUser,
-  syncCurrentUserProfile,
-  createAuditLog,
-  isExpressMode,
-  logout as apiLogout,
-} from "@/lib/api-client"
+import type { User as FirebaseUser } from "firebase/auth"
+import type { AppUser } from "@/lib/api-client"
+
+async function loadAuthDeps() {
+  const [firebaseAuth, firebaseLib, apiClient] = await Promise.all([
+    import("firebase/auth"),
+    import("@/lib/firebase"),
+    import("@/lib/api-client"),
+  ])
+  return { firebaseAuth, firebaseLib, apiClient }
+}
 
 interface EmailSignUpInput {
   email: string
@@ -61,6 +53,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const syncProfileForUser = useCallback(
     async (user: FirebaseUser, initialProfile?: { name?: string; department?: string; jobTitle?: string }) => {
+      const { syncCurrentUserProfile } = await import("@/lib/api-client")
       const synced = await syncCurrentUserProfile(user, initialProfile)
       setProfile(synced)
       return synced
@@ -69,65 +62,102 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   useEffect(() => {
-    if (isExpressMode()) {
-      setAuthReady(true)
-      setLoading(false)
-      return
+    let active = true
+    let unsubscribe: (() => void) | null = null
+
+    const initAuth = async () => {
+      try {
+        const { firebaseAuth, firebaseLib, apiClient } = await loadAuthDeps()
+        if (!active) return
+
+        if (apiClient.isExpressMode()) {
+          setAuthReady(true)
+          setLoading(false)
+          return
+        }
+
+        void firebaseLib.testConnection()
+        const auth = firebaseLib.getFirebaseAuth()
+        unsubscribe = firebaseAuth.onAuthStateChanged(auth, async (user) => {
+          if (!active) return
+          setFirebaseUser(user)
+          if (user) {
+            setLoading(true)
+            const pendingMeta = pendingSignUpProfileRef.current || undefined
+            try {
+              await syncProfileForUser(user, pendingMeta)
+            } catch (error) {
+              console.error("Failed to sync user profile (retrying once):", error)
+              try {
+                await new Promise((r) => setTimeout(r, 600))
+                await syncProfileForUser(user, pendingMeta)
+              } catch (retryError) {
+                console.error("Profile sync retry failed:", retryError)
+              }
+            }
+          } else {
+            setProfile(null)
+            setPreviewRoleState(null)
+          }
+          if (active) {
+            setAuthReady(true)
+            setLoading(false)
+          }
+        })
+      } catch (error) {
+        console.error("Failed to initialize authentication:", error)
+        if (active) {
+          setAuthReady(true)
+          setLoading(false)
+        }
+      }
     }
 
-    void testConnection()
-    const auth = getFirebaseAuth()
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user)
-      if (user) {
-        setLoading(true)
-        const pendingMeta = pendingSignUpProfileRef.current || undefined
-        try {
-          await syncProfileForUser(user, pendingMeta)
-        } catch (error) {
-          console.error("Failed to sync user profile (retrying once):", error)
-          try {
-            await new Promise((r) => setTimeout(r, 600))
-            await syncProfileForUser(user, pendingMeta)
-          } catch (retryError) {
-            console.error("Profile sync retry failed:", retryError)
-          }
-        }
-      } else {
-        setProfile(null)
-        setPreviewRoleState(null)
-      }
-      setAuthReady(true)
-      setLoading(false)
-    })
+    void initAuth()
 
-    return () => unsubscribe()
+    return () => {
+      active = false
+      if (unsubscribe) unsubscribe()
+    }
   }, [syncProfileForUser])
 
   const signInWithGoogle = useCallback(async () => {
-    const credential = await signInWithPopup(getFirebaseAuth(), getGoogleProvider())
+    const { firebaseAuth, firebaseLib, apiClient } = await loadAuthDeps()
+    const credential = await firebaseAuth.signInWithPopup(
+      firebaseLib.getFirebaseAuth(),
+      firebaseLib.getGoogleProvider(),
+    )
     const synced = await syncProfileForUser(credential.user)
-    await createAuditLog({
-      eventType: "User login",
-      description: `${synced.name} signed in via Google`,
-      userRole: synced.role,
-      userName: synced.name,
-      userEmail: synced.email,
-    }).catch(() => {})
+    await apiClient
+      .createAuditLog({
+        eventType: "User login",
+        description: `${synced.name} signed in via Google`,
+        userRole: synced.role,
+        userName: synced.name,
+        userEmail: synced.email,
+      })
+      .catch(() => {})
     return synced
   }, [syncProfileForUser])
 
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {
-      const credential = await signInWithEmailAndPassword(getFirebaseAuth(), email.trim(), password)
+      const { firebaseAuth, firebaseLib, apiClient } = await loadAuthDeps()
+      const credential = await firebaseAuth.signInWithEmailAndPassword(
+        firebaseLib.getFirebaseAuth(),
+        email.trim(),
+        password,
+      )
       const synced = await syncProfileForUser(credential.user)
-      await createAuditLog({
-        eventType: "User login",
-        description: `${synced.name} signed in via Email & Password`,
-        userRole: synced.role,
-        userName: synced.name,
-        userEmail: synced.email,
-      }).catch(() => {})
+      await apiClient
+        .createAuditLog({
+          eventType: "User login",
+          description: `${synced.name} signed in via Email & Password`,
+          userRole: synced.role,
+          userName: synced.name,
+          userEmail: synced.email,
+        })
+        .catch(() => {})
       return synced
     },
     [syncProfileForUser],
@@ -135,6 +165,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signUpWithEmail = useCallback(
     async (data: EmailSignUpInput) => {
+      const { firebaseAuth, firebaseLib, apiClient } = await loadAuthDeps()
       const trimmedName = data.name.trim().slice(0, 120)
       pendingSignUpProfileRef.current = {
         name: trimmedName,
@@ -142,24 +173,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         jobTitle: data.jobTitle,
       }
       try {
-        const credential = await createUserWithEmailAndPassword(
-          getFirebaseAuth(),
+        const credential = await firebaseAuth.createUserWithEmailAndPassword(
+          firebaseLib.getFirebaseAuth(),
           data.email.trim(),
           data.password,
         )
         if (trimmedName) {
-          await updateProfile(credential.user, { displayName: trimmedName }).catch(() => {})
+          await firebaseAuth.updateProfile(credential.user, { displayName: trimmedName }).catch(() => {})
         }
         const synced = await syncProfileForUser(credential.user, pendingSignUpProfileRef.current)
         // Send verification email in background without blocking immediate sign-in
-        void sendEmailVerification(credential.user).catch(() => {})
-        await createAuditLog({
-          eventType: "User registration",
-          description: `${synced.name} created an account via Email & Password`,
-          userRole: synced.role,
-          userName: synced.name,
-          userEmail: synced.email,
-        }).catch(() => {})
+        void firebaseAuth.sendEmailVerification(credential.user).catch(() => {})
+        await apiClient
+          .createAuditLog({
+            eventType: "User registration",
+            description: `${synced.name} created an account via Email & Password`,
+            userRole: synced.role,
+            userName: synced.name,
+            userEmail: synced.email,
+          })
+          .catch(() => {})
         return synced
       } finally {
         pendingSignUpProfileRef.current = null
@@ -169,7 +202,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const resetPassword = useCallback(async (email: string) => {
-    await sendPasswordResetEmail(getFirebaseAuth(), email.trim())
+    const { firebaseAuth, firebaseLib } = await loadAuthDeps()
+    await firebaseAuth.sendPasswordResetEmail(firebaseLib.getFirebaseAuth(), email.trim())
   }, [])
 
   const setExpressSession = useCallback((user: AppUser) => {
@@ -179,18 +213,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const signOutUser = useCallback(async () => {
+    const { firebaseAuth, firebaseLib, apiClient } = await loadAuthDeps()
     if (profile) {
-      await createAuditLog({
-        eventType: "User logout",
-        description: `${profile.name} signed out`,
-        userRole: profile.role,
-        userName: profile.name,
-        userEmail: profile.email,
-      }).catch(() => {})
+      await apiClient
+        .createAuditLog({
+          eventType: "User logout",
+          description: `${profile.name} signed out`,
+          userRole: profile.role,
+          userName: profile.name,
+          userEmail: profile.email,
+        })
+        .catch(() => {})
     }
-    await apiLogout()
-    if (!isExpressMode()) {
-      await signOut(getFirebaseAuth()).catch(() => {})
+    await apiClient.logout()
+    if (!apiClient.isExpressMode()) {
+      await firebaseAuth.signOut(firebaseLib.getFirebaseAuth()).catch(() => {})
     }
     setProfile(null)
     setFirebaseUser(null)

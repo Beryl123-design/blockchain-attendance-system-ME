@@ -2,7 +2,6 @@
 
 import type React from "react"
 import { useState, useEffect, useCallback } from "react"
-import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -65,7 +64,6 @@ const DEFAULT_USER_SETTINGS: UserSettings = {
 }
 
 export function EmployeeDashboard() {
-  const router = useRouter()
   const { profile, signOutUser } = useAuth()
   const [activeTab, setActiveTab] = useState("dashboard")
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([])
@@ -117,7 +115,9 @@ export function EmployeeDashboard() {
       }).catch(() => {})
     }
     await signOutUser()
-    router.replace("/")
+    if (typeof window !== "undefined") {
+      window.location.replace("/")
+    }
   }
 
   const handleSaveSettings = async () => {

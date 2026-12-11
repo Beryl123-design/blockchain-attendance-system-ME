@@ -22,7 +22,7 @@ import {
   OperationType,
   handleFirestoreError,
 } from "@/lib/firebase"
-import { normalizeDepartmentName } from "@/lib/departments"
+import { normalizeDepartmentName, normalizeUserRoleAndDepartment } from "@/lib/departments"
 
 // Transport mode: "express" routes to /api/express/* -> Express + Prisma; default is live Firestore
 const API_MODE = process.env.NEXT_PUBLIC_API_MODE === "express" ? "express" : "firestore"
@@ -244,13 +244,17 @@ async function expressFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 function normalizeUserDoc(id: string, data: Record<string, any>): AppUser {
   const created = toIsoString(data.createdAt)
+  const rawRole = (["employee", "supervisor", "hr", "admin"].includes(data.role)
+    ? data.role
+    : "employee") as AppUser["role"]
+  const aligned = normalizeUserRoleAndDepartment(rawRole, data.department)
   return {
     id,
     uid: String(data.uid || id),
     name: String(data.name || "Unknown User"),
     email: String(data.email || ""),
-    role: (["employee", "supervisor", "hr", "admin"].includes(data.role) ? data.role : "employee") as AppUser["role"],
-    department: String(data.department || "General"),
+    role: aligned.role,
+    department: aligned.department,
     jobTitle: String(data.jobTitle || "Staff"),
     status: data.status === "Inactive" ? "Inactive" : "Active",
     ethereumAddress: data.ethereumAddress || "",
@@ -381,7 +385,19 @@ export async function syncCurrentUserProfile(
             }
           }
         }
-        return normalizeUserDoc(existingSnap.id, existingSnap.data())
+        const existingData = existingSnap.data()
+        const existingRole = (["employee", "supervisor", "hr", "admin"].includes(existingData.role)
+          ? existingData.role
+          : "employee") as AppUser["role"]
+        const alignedExisting = normalizeUserRoleAndDepartment(existingRole, existingData.department)
+        // Automatically persist canonical department alignment for existing Admin/HR profiles on sign-in
+        if (alignedExisting.changed && (existingRole === "admin" || existingRole === "hr")) {
+          await updateDoc(ref, {
+            department: alignedExisting.department.slice(0, 80),
+            updatedAt: serverTimestamp(),
+          }).catch(() => {})
+        }
+        return normalizeUserDoc(existingSnap.id, existingData)
       }
 
       // Case 2: First sign-in for an Admin/HR pre-provisioned account -> atomically claim into `users/{uid}` and remove the `usr_...` placeholder
@@ -529,12 +545,16 @@ export async function createUser(userData: {
   const db = getFirebaseDb()
   const normalizedEmail = userData.email.trim().toLowerCase().slice(0, 200)
   const trimmedName = userData.name.trim().slice(0, 120)
-  const trimmedDepartment = (normalizeDepartmentName(userData.department) || "Engineering").slice(0, 80)
-  const trimmedJobTitle = (userData.jobTitle || "Staff").trim().slice(0, 80)
-  const trimmedPassword = (userData.password || "").trim()
   const allowedRole = (["employee", "supervisor", "hr", "admin"].includes(userData.role)
     ? userData.role
     : "employee") as AppUser["role"]
+  const alignedCreate = normalizeUserRoleAndDepartment(
+    allowedRole,
+    normalizeDepartmentName(userData.department) || "Engineering",
+  )
+  const trimmedDepartment = alignedCreate.department.slice(0, 80)
+  const trimmedJobTitle = (userData.jobTitle || "Staff").trim().slice(0, 80)
+  const trimmedPassword = (userData.password || "").trim()
   const allowedStatus = userData.status === "Inactive" ? "Inactive" : "Active"
 
   if (trimmedPassword && trimmedPassword.length < 8) {

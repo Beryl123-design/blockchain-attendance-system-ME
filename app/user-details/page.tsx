@@ -1,7 +1,7 @@
 "use client"
 
 import { Suspense, useEffect, useState } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useSearchParams } from "next/navigation"
 import { ArrowLeft, Calendar, Clock, Mail, Phone, User, MapPin, Briefcase } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -20,7 +20,6 @@ import {
 import { departmentsMatch, normalizeDepartmentName } from "@/lib/departments"
 
 function UserDetailsContent() {
-  const router = useRouter()
   const searchParams = useSearchParams()
   const { selectedUserDetail, profile } = useAuth()
   const [userData, setUserData] = useState<AppUser | null>(selectedUserDetail)
@@ -92,7 +91,10 @@ function UserDetailsContent() {
         <div className="text-center">
           <div className="mb-4 text-4xl font-bold text-navy">No Data Found</div>
           <p className="text-muted-foreground">No user details were found. Please return to the dashboard.</p>
-          <Button className="mt-4 bg-steel-blue hover:bg-steel-blue/90" onClick={() => router.back()}>
+          <Button
+            className="mt-4 bg-steel-blue hover:bg-steel-blue/90"
+            onClick={() => window.location.assign("/dashboard")}
+          >
             <ArrowLeft className="mr-2 h-4 w-4" />
             Go Back
           </Button>
@@ -108,7 +110,10 @@ function UserDetailsContent() {
           <h1 className="text-3xl font-bold text-navy">User Profile</h1>
           <p className="text-muted-foreground">Viewing details for {userData.name}</p>
         </div>
-        <Button className="bg-steel-blue hover:bg-steel-blue/90" onClick={() => router.back()}>
+        <Button
+          className="bg-steel-blue hover:bg-steel-blue/90"
+          onClick={() => window.location.assign("/dashboard")}
+        >
           <ArrowLeft className="mr-2 h-4 w-4" />
           Back to Dashboard
         </Button>

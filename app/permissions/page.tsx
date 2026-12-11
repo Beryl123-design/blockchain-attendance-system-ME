@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect } from "react"
-import { useRouter } from "next/navigation"
 import { RolePermissionsViewer } from "@/components/role-permissions-viewer"
 import { ProtectedRoute } from "@/components/protected-route"
 import { Permission } from "@/lib/rbac"
@@ -11,14 +10,13 @@ import { Shield, Users, Lock } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
 
 export default function PermissionsPage() {
-  const router = useRouter()
   const { authReady, loading, profile } = useAuth()
 
   useEffect(() => {
-    if (authReady && !loading && !profile) {
-      router.replace("/")
+    if (authReady && !loading && !profile && typeof window !== "undefined") {
+      window.location.replace("/")
     }
-  }, [authReady, loading, profile, router])
+  }, [authReady, loading, profile])
 
   if (!authReady || loading) {
     return (

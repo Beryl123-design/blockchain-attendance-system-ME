@@ -1,7 +1,6 @@
 "use client"
 
 import { type ReactNode, useEffect } from "react"
-import { useRouter } from "next/navigation"
 import { usePermissions } from "@/hooks/use-permissions"
 import type { Permission } from "@/lib/rbac"
 
@@ -22,7 +21,6 @@ export function ProtectedRoute({
   fallbackUrl = "/",
   fallback,
 }: ProtectedRouteProps) {
-  const router = useRouter()
   const { userRole, loading, can, canAny, canAll } = usePermissions()
 
   // Check if user has the required permission(s)
@@ -44,18 +42,20 @@ export function ProtectedRoute({
 
     // Check if user is logged in
     if (!userRole) {
-      router.push(fallbackUrl)
+      if (typeof window !== "undefined") {
+        window.location.replace(fallbackUrl)
+      }
       return
     }
 
     // Check if user has required permissions
     if (!hasAccess()) {
       // If fallback is provided, don't redirect
-      if (!fallback) {
-        router.push(fallbackUrl)
+      if (!fallback && typeof window !== "undefined") {
+        window.location.replace(fallbackUrl)
       }
     }
-  }, [userRole, loading, router, fallbackUrl])
+  }, [userRole, loading, fallbackUrl])
 
   if (loading) {
     return (

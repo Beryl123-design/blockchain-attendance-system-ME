@@ -8,7 +8,13 @@ import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { getAttendanceRecords, getLeaveApplications, getIssues, getUsers, type AppUser } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
-import { departmentsMatch, isUnassignedDepartment, normalizeDepartmentName } from "@/lib/departments"
+import {
+  departmentsMatch,
+  getDepartmentDashboardProfile,
+  isEffectiveHR,
+  isUnassignedDepartment,
+  normalizeDepartmentName,
+} from "@/lib/departments"
 
 interface NotificationItem {
   id: string
@@ -51,29 +57,39 @@ export function NotificationsPanel({ onNavigate }: NotificationsPanelProps = {})
         userById.set(u.id, u)
       }
 
-      const belongsToSupervisorDept = (userId: string, recordDept: string, allowUnassignedGeneral = false): boolean => {
-        if (!isSupervisor) return true
+      const effectiveHR = isEffectiveHR(profile.role, profile.department)
+      const deptProfile = getDepartmentDashboardProfile(profile.department)
+
+      const belongsToScope = (
+        userId: string,
+        recordDept: string,
+        options?: { allowUnassignedGeneral?: boolean; allowCrossDept?: boolean },
+      ): boolean => {
+        if (!isSupervisor || effectiveHR || options?.allowCrossDept) return true
         if (userId === profile.uid || userId === profile.id) return false
         const member = userById.get(userId)
         if (member && (member.role === "admin" || member.role === "hr")) return false
 
         const effectiveDept = normalizeDepartmentName(member?.department || recordDept)
         if (departmentsMatch(effectiveDept, supervisorDept)) return true
-        if (allowUnassignedGeneral && isUnassignedDepartment(effectiveDept)) return true
+        if (options?.allowUnassignedGeneral && isUnassignedDepartment(effectiveDept)) return true
         return false
       }
 
       if (isPrivileged) {
-        // Pending field shift GPS reviews (for supervisors & admins)
-        if (profile.role === "supervisor" || profile.role === "admin") {
+        // Pending field shift GPS reviews (for admins and field/HSE department heads only)
+        if (profile.role === "admin" || (isSupervisor && deptProfile.showFieldInspector)) {
           for (const rec of attendanceRes.records) {
             if (
               rec.approvalStatus === "pending" &&
               (Boolean(rec.checkOut) || rec.status === "out") &&
-              belongsToSupervisorDept(rec.userId, rec.department, true)
+              belongsToScope(rec.userId, rec.department, {
+                allowUnassignedGeneral: true,
+                allowCrossDept: deptProfile.fieldInspectorCrossDepartment,
+              })
             ) {
               const member = userById.get(rec.userId)
-              const effectiveDept = (member?.department || rec.department || "General").trim()
+              const effectiveDept = normalizeDepartmentName(member?.department || rec.department) || "General"
               const isUnassigned = effectiveDept.toLowerCase() === "general"
               nextItems.push({
                 id: `field_pending_${rec.id}`,
@@ -90,7 +106,7 @@ export function NotificationsPanel({ onNavigate }: NotificationsPanelProps = {})
 
         // Pending leave requests
         for (const lv of leaveRes.applications) {
-          if (lv.status === "pending" && belongsToSupervisorDept(lv.userId, lv.department, false)) {
+          if (lv.status === "pending" && belongsToScope(lv.userId, lv.department)) {
             nextItems.push({
               id: `leave_pending_${lv.id}`,
               category: "leave",
@@ -107,14 +123,16 @@ export function NotificationsPanel({ onNavigate }: NotificationsPanelProps = {})
         for (const iss of issueRes.issues) {
           if (
             (iss.status === "pending" || iss.status === "in-progress") &&
-            belongsToSupervisorDept(iss.reporterId, iss.department, false)
+            belongsToScope(iss.reporterId, iss.department, {
+              allowCrossDept: deptProfile.crossDepartmentIssues,
+            })
           ) {
             nextItems.push({
               id: `issue_open_${iss.id}`,
               category: "issue",
               severity: iss.priority === "high" ? "high" : "medium",
               title: `Issue: ${iss.title}`,
-              description: `Reported by ${iss.reporterName} (${iss.department}) — currently ${iss.status}.`,
+              description: `Reported by ${iss.reporterName} (${normalizeDepartmentName(iss.department) || iss.department}) — currently ${iss.status}.`,
               timestamp: iss.updatedAt || iss.createdAt || "",
               badge: iss.priority === "high" ? "High Priority" : "Open Issue",
             })

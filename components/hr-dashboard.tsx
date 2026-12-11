@@ -1,7 +1,6 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -53,7 +52,6 @@ import {
 } from "@/lib/api-client"
 
 export function HRDashboard() {
-  const router = useRouter()
   const { profile, signOutUser } = useAuth()
   const [activeTab, setActiveTab] = useState("dashboard")
   const [users, setUsers] = useState<AppUser[]>([])
@@ -107,7 +105,9 @@ export function HRDashboard() {
       }).catch(() => {})
     }
     await signOutUser()
-    router.replace("/")
+    if (typeof window !== "undefined") {
+      window.location.replace("/")
+    }
   }
 
   const pendingLeaves = leaveApplications.filter((l) => l.status === "pending")
@@ -170,7 +170,7 @@ export function HRDashboard() {
               <p className="font-semibold text-sm truncate">{userName}</p>
               <p className="text-xs text-muted-foreground truncate">{userEmail}</p>
               <Badge variant="outline" className="mt-1 text-[10px] bg-purple-50 text-purple-700 border-purple-200">
-                Human Resources
+                {profile?.role === "supervisor" ? "HR Department Head" : "HR Officer"}
               </Badge>
             </div>
           </div>
