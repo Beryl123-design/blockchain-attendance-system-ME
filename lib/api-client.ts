@@ -67,6 +67,34 @@ export interface AppUser {
 export type AttendanceDutyMode = "office" | "field_work" | "emergency_callout"
 export type AttendanceApprovalStatus = "not_required" | "pending" | "approved" | "rejected"
 
+export interface DutyTimelineEvent {
+  mode: AttendanceDutyMode
+  timestamp: string
+  location?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  note?: string | null
+}
+
+export function hasFieldDutySegment(
+  record: Pick<AttendanceRecord, "dutyMode" | "status" | "clockOutMethod" | "dutyTimeline">,
+): boolean {
+  if (
+    record.dutyMode === "field_work" ||
+    record.dutyMode === "emergency_callout" ||
+    record.status === "field_work" ||
+    record.status === "emergency" ||
+    record.clockOutMethod === "field"
+  ) {
+    return true
+  }
+  return Boolean(
+    record.dutyTimeline?.some(
+      (evt) => evt.mode === "field_work" || evt.mode === "emergency_callout",
+    ),
+  )
+}
+
 export interface SchedulePolicy {
   workStartTime: string
   workEndTime: string
@@ -98,6 +126,7 @@ export interface AttendanceRecord {
   checkOut: string | null
   status: "in" | "field_work" | "emergency" | "break" | "overtime" | "out" | "present" | "absent" | "late" | "leave"
   dutyMode?: AttendanceDutyMode
+  dutyTimeline?: DutyTimelineEvent[]
   totalBreakTime: number
   overtime: number
   breakStartTime?: string | null
@@ -703,7 +732,40 @@ export async function deleteUser(userId: string): Promise<void> {
 
 // --- Attendance ---
 
+function sanitizeDutyTimeline(raw: unknown): DutyTimelineEvent[] {
+  if (!Array.isArray(raw)) return []
+  const cleaned: DutyTimelineEvent[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue
+    const rec = item as Record<string, unknown>
+    const rawMode = rec.mode
+    const mode: AttendanceDutyMode =
+      rawMode === "field_work" || rawMode === "emergency_callout" || rawMode === "office"
+        ? rawMode
+        : "office"
+    const timestamp = normalizeIsoTimestamp(typeof rec.timestamp === "string" ? rec.timestamp : null)
+    if (!timestamp) continue
+    const loc = typeof rec.location === "string" ? rec.location.trim().slice(0, 120) : ""
+    const pair = normalizeCoordinatePair(
+      rec.latitude as number | string | null | undefined,
+      rec.longitude as number | string | null | undefined,
+    )
+    const note = typeof rec.note === "string" ? rec.note.trim().slice(0, 300) : ""
+    cleaned.push({
+      mode,
+      timestamp,
+      location: loc || null,
+      latitude: pair.lat,
+      longitude: pair.lng,
+      note: note || null,
+    })
+    if (cleaned.length >= 20) break
+  }
+  return cleaned
+}
+
 function normalizeAttendanceDoc(id: string, data: Record<string, any>): AttendanceRecord {
+  const dutyTimeline = sanitizeDutyTimeline(data.dutyTimeline)
   return {
     id,
     userId: String(data.userId || ""),
@@ -715,6 +777,7 @@ function normalizeAttendanceDoc(id: string, data: Record<string, any>): Attendan
     checkOut: data.checkOut ? toIsoString(data.checkOut) : null,
     status: data.status || "in",
     dutyMode: data.dutyMode || (data.status === "field_work" ? "field_work" : data.status === "emergency" ? "emergency_callout" : "office"),
+    dutyTimeline,
     totalBreakTime: Number(data.totalBreakTime) || 0,
     overtime: Number(data.overtime) || 0,
     breakStartTime: data.breakStartTime ? toIsoString(data.breakStartTime) : null,
@@ -850,6 +913,7 @@ export async function recordAttendance(attendanceData: {
   checkOut?: string | null
   status?: AttendanceRecord["status"]
   dutyMode?: AttendanceDutyMode
+  dutyTimeline?: DutyTimelineEvent[]
   totalBreakTime?: number
   overtime?: number
   breakStartTime?: string | null
@@ -895,6 +959,16 @@ export async function recordAttendance(attendanceData: {
     }
 
     if (attendanceData.status !== undefined) updates.status = attendanceData.status
+    if (
+      attendanceData.dutyMode === "office" ||
+      attendanceData.dutyMode === "field_work" ||
+      attendanceData.dutyMode === "emergency_callout"
+    ) {
+      updates.dutyMode = attendanceData.dutyMode
+    }
+    if (attendanceData.dutyTimeline !== undefined) {
+      updates.dutyTimeline = sanitizeDutyTimeline(attendanceData.dutyTimeline)
+    }
     if (attendanceData.totalBreakTime !== undefined)
       updates.totalBreakTime = Math.max(0, Math.min(604800, Math.round(Number(attendanceData.totalBreakTime) || 0)))
     if (attendanceData.overtime !== undefined)
@@ -934,14 +1008,23 @@ export async function recordAttendance(attendanceData: {
       updates.faultNote = trimmed ? trimmed.slice(0, 300) : null
     }
 
-    // Move record into Pending Approval once the worker completes Field Clock-Out
-    if (normalizedCheckOut && (updates.clockOutMethod === "field" || attendanceData.approvalStatus === "pending")) {
+    const timelineHasField =
+      Array.isArray(updates.dutyTimeline) &&
+      (updates.dutyTimeline as DutyTimelineEvent[]).some(
+        (evt) => evt.mode === "field_work" || evt.mode === "emergency_callout",
+      )
+
+    // Move record into Pending Approval once the worker completes Field Clock-Out or any shift with a mid-shift field segment
+    if (
+      normalizedCheckOut &&
+      (updates.clockOutMethod === "field" || timelineHasField || attendanceData.approvalStatus === "pending")
+    ) {
       updates.approvalStatus = "pending"
     } else if (attendanceData.approvalStatus === "pending") {
       updates.approvalStatus = "pending"
     }
 
-    // Anchor check-out timestamp and field GPS coordinates on Ethereum Sepolia when closing a shift
+    // Anchor check-out timestamp, mid-shift duty timeline, and field GPS coordinates on Ethereum Sepolia when closing a shift
     if (normalizedCheckOut) {
       const checkOutHash = await computeRecordHash({
         recordId: attendanceData.id,
@@ -951,6 +1034,7 @@ export async function recordAttendance(attendanceData: {
         checkOutLocation: updates.checkOutLocation || null,
         checkOutLatitude: updates.checkOutLatitude ?? null,
         checkOutLongitude: updates.checkOutLongitude ?? null,
+        dutyTimeline: updates.dutyTimeline || null,
         totalBreakTime: updates.totalBreakTime ?? 0,
         overtime: updates.overtime ?? 0,
       })
@@ -1008,6 +1092,20 @@ export async function recordAttendance(attendanceData: {
 
   const txHash = await anchorHashToSepolia(integrityHash)
 
+  const initialTimeline: DutyTimelineEvent[] =
+    attendanceData.dutyTimeline && attendanceData.dutyTimeline.length > 0
+      ? sanitizeDutyTimeline(attendanceData.dutyTimeline)
+      : [
+          {
+            mode: dutyMode,
+            timestamp: checkInIso,
+            location: cleanLocation,
+            latitude: inPair.lat,
+            longitude: inPair.lng,
+            note: cleanFaultNote,
+          },
+        ]
+
   const payload = {
     userId: targetUserId,
     userName: (attendanceData.userName || getFirebaseAuth().currentUser?.displayName || "Employee").slice(0, 120),
@@ -1018,6 +1116,7 @@ export async function recordAttendance(attendanceData: {
     checkOut: normalizeIsoTimestamp(attendanceData.checkOut),
     status,
     dutyMode,
+    dutyTimeline: initialTimeline,
     totalBreakTime: Math.max(0, Math.min(604800, Math.round(Number(attendanceData.totalBreakTime) || 0))),
     overtime: Math.max(0, Math.min(604800, Math.round(Number(attendanceData.overtime) || 0))),
     breakStartTime: normalizeIsoTimestamp(attendanceData.breakStartTime),
@@ -1769,6 +1868,19 @@ export async function verifyAttendanceRecord(recordId: string): Promise<{
       latitude: typeof data.latitude === "number" ? data.latitude : null,
       longitude: typeof data.longitude === "number" ? data.longitude : null,
     })
+    const firstTimelineEntry =
+      Array.isArray(data.dutyTimeline) && data.dutyTimeline.length > 0 ? data.dutyTimeline[0] : null
+    const initialTimelineHash = firstTimelineEntry
+      ? await computeRecordHash({
+          userId: data.userId,
+          date: data.date,
+          checkIn: data.checkIn,
+          dutyMode: firstTimelineEntry.mode || "office",
+          location: firstTimelineEntry.location || data.location || null,
+          latitude: typeof firstTimelineEntry.latitude === "number" ? firstTimelineEntry.latitude : (typeof data.latitude === "number" ? data.latitude : null),
+          longitude: typeof firstTimelineEntry.longitude === "number" ? firstTimelineEntry.longitude : (typeof data.longitude === "number" ? data.longitude : null),
+        })
+      : null
     const legacyHashIn = await computeRecordHash({
       userId: data.userId,
       date: data.date,
@@ -1786,6 +1898,7 @@ export async function verifyAttendanceRecord(recordId: string): Promise<{
     const hashMatches = Boolean(
       data.blockchainHash &&
         (data.blockchainHash === canonicalHash ||
+          (initialTimelineHash && data.blockchainHash === initialTimelineHash) ||
           data.blockchainHash === legacyHashIn ||
           data.blockchainHash === legacyHashStatus),
     )

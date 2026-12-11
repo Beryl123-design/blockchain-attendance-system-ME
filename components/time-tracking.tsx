@@ -18,6 +18,7 @@ import {
   AlertCircle,
   Timer,
   RotateCcw,
+  ArrowRightLeft,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -43,6 +44,7 @@ import {
   type AttendanceDutyMode,
   type AttendanceApprovalStatus,
   type AttendanceRecord,
+  type DutyTimelineEvent,
   type SchedulePolicy,
 } from "@/lib/api-client"
 import {
@@ -150,6 +152,7 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
   const [recordHash, setRecordHash] = useState<string | null>(null)
   const [recordTxHash, setRecordTxHash] = useState<string | null>(null)
   const [approvalStatus, setApprovalStatus] = useState<AttendanceApprovalStatus>("not_required")
+  const [dutyTimeline, setDutyTimeline] = useState<DutyTimelineEvent[]>([])
 
   // Completed shift receipt (shown cleanly right after clocking out)
   const [completedShift, setCompletedShift] = useState<AttendanceRecord | null>(null)
@@ -161,6 +164,16 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
   const [faultNote, setFaultNote] = useState("")
   const [capturingGps, setCapturingGps] = useState(false)
   const [gpsError, setGpsError] = useState<string | null>(null)
+
+  // Mid-shift duty switch modal state
+  const [switchDutyDialogOpen, setSwitchDutyDialogOpen] = useState(false)
+  const [switchTargetMode, setSwitchTargetMode] = useState<AttendanceDutyMode>("field_work")
+  const [switchLocationInput, setSwitchLocationInput] = useState("")
+  const [switchLatitude, setSwitchLatitude] = useState<number | null>(null)
+  const [switchLongitude, setSwitchLongitude] = useState<number | null>(null)
+  const [switchNoteInput, setSwitchNoteInput] = useState("")
+  const [capturingSwitchGps, setCapturingSwitchGps] = useState(false)
+  const [switchGpsError, setSwitchGpsError] = useState<string | null>(null)
 
   // Clock-out modal state
   const [clockOutDialogOpen, setClockOutDialogOpen] = useState(false)
@@ -225,13 +238,30 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
           setRecordTxHash(ongoingRecord.txHash || null)
           setActiveDutyMode(restoredDuty)
           setSelectedDutyMode(restoredDuty)
+          const restoredTimeline: DutyTimelineEvent[] =
+            ongoingRecord.dutyTimeline && ongoingRecord.dutyTimeline.length > 0
+              ? ongoingRecord.dutyTimeline
+              : [
+                  {
+                    mode: restoredDuty,
+                    timestamp: ongoingRecord.checkIn,
+                    location: ongoingRecord.location || (restoredDuty === "office" ? "Avenor Office" : null),
+                    latitude: ongoingRecord.latitude ?? null,
+                    longitude: ongoingRecord.longitude ?? null,
+                    note: ongoingRecord.faultNote || null,
+                  },
+                ]
+          const latestSegment = restoredTimeline[restoredTimeline.length - 1]
+          setDutyTimeline(restoredTimeline)
           setLocationInput(ongoingRecord.location || (restoredDuty === "office" ? "Avenor Office" : ""))
           setLatitude(ongoingRecord.latitude ?? null)
           setLongitude(ongoingRecord.longitude ?? null)
           setFaultNote(ongoingRecord.faultNote || "")
           setApprovalStatus(ongoingRecord.approvalStatus || "not_required")
           setClockOutMethod(restoredDuty === "office" ? "office" : "field")
-          setCheckOutLocationInput(ongoingRecord.location || (restoredDuty === "office" ? "Avenor Office" : ""))
+          setCheckOutLocationInput(
+            latestSegment?.location || ongoingRecord.location || (restoredDuty === "office" ? "Avenor Office" : ""),
+          )
           setCheckOutNoteInput(ongoingRecord.faultNote || "")
           setCompletedShift(null)
 
@@ -266,10 +296,11 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
     void fetchInitialData()
   }, [profile])
 
-  const captureCoordinates = useCallback((target: "checkin" | "checkout", silent = false) => {
+  const captureCoordinates = useCallback((target: "checkin" | "checkout" | "switch", silent = false) => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       const msg = "Geolocation is not supported by this browser. You can enter coordinates manually."
       if (target === "checkin") setGpsError(msg)
+      else if (target === "switch") setSwitchGpsError(msg)
       else setCheckOutGpsError(msg)
       return
     }
@@ -277,6 +308,9 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
     if (target === "checkin") {
       setCapturingGps(true)
       setGpsError(null)
+    } else if (target === "switch") {
+      setCapturingSwitchGps(true)
+      setSwitchGpsError(null)
     } else {
       setCapturingCheckOutGps(true)
       setCheckOutGpsError(null)
@@ -290,6 +324,10 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
           setLatitude(lat)
           setLongitude(lng)
           setCapturingGps(false)
+        } else if (target === "switch") {
+          setSwitchLatitude(lat)
+          setSwitchLongitude(lng)
+          setCapturingSwitchGps(false)
         } else {
           setCheckOutLatitude(lat)
           setCheckOutLongitude(lng)
@@ -307,11 +345,14 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
       (err) => {
         const msg =
           err.code === err.PERMISSION_DENIED
-            ? "Location permission denied. Enter coordinates manually or confirm your site name below."
-            : "Could not acquire GPS fix automatically. Retry, use Check-In GPS, or enter coordinates manually."
+            ? "Location permission denied. Confirm your site name or enter coordinates manually."
+            : "Could not acquire GPS fix automatically. Retry or confirm your site name below."
         if (target === "checkin") {
           setGpsError(msg)
           setCapturingGps(false)
+        } else if (target === "switch") {
+          setSwitchGpsError(msg)
+          setCapturingSwitchGps(false)
         } else {
           setCheckOutGpsError(msg)
           setCapturingCheckOutGps(false)
@@ -474,6 +515,20 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
       setRecordHash(response.record.blockchainHash || null)
       setRecordTxHash(response.record.txHash || null)
       setApprovalStatus("not_required")
+      setDutyTimeline(
+        response.record.dutyTimeline && response.record.dutyTimeline.length > 0
+          ? response.record.dutyTimeline
+          : [
+              {
+                mode: selectedDutyMode,
+                timestamp: now.toISOString(),
+                location: cleanLocation,
+                latitude,
+                longitude,
+                note: selectedDutyMode !== "office" && faultNote.trim() ? faultNote.trim() : null,
+              },
+            ],
+      )
       setClockOutMethod(selectedDutyMode === "office" ? "office" : "field")
       setCheckOutLocationInput(cleanLocation)
       setCheckOutLatitude(null)
@@ -587,11 +642,173 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
     }
   }
 
+  const openSwitchDutyModal = (presetMode?: AttendanceDutyMode) => {
+    const defaultTarget: AttendanceDutyMode =
+      presetMode && presetMode !== activeDutyMode
+        ? presetMode
+        : activeDutyMode === "office"
+          ? "field_work"
+          : "office"
+    setSwitchTargetMode(defaultTarget)
+    setSwitchLocationInput(defaultTarget === "office" ? "Avenor Office" : "")
+    setSwitchLatitude(null)
+    setSwitchLongitude(null)
+    setSwitchNoteInput("")
+    setSwitchGpsError(null)
+    setSwitchDutyDialogOpen(true)
+
+    if (defaultTarget !== "office") {
+      captureCoordinates("switch", true)
+    }
+  }
+
+  const handleSelectSwitchTarget = (nextMode: AttendanceDutyMode) => {
+    if (nextMode === activeDutyMode) return
+    setSwitchTargetMode(nextMode)
+    setSwitchGpsError(null)
+    if (nextMode === "office") {
+      setSwitchLocationInput("Avenor Office")
+    } else {
+      if (switchLocationInput === "Avenor Office") {
+        setSwitchLocationInput("")
+      }
+      if (switchLatitude === null && switchLongitude === null) {
+        captureCoordinates("switch", true)
+      }
+    }
+  }
+
+  const handleConfirmSwitchDuty = async () => {
+    if (!currentRecordId || !profile) return
+    if (switchTargetMode === activeDutyMode) {
+      toast({
+        title: "Already on This Duty",
+        description: `Your shift is already logged under ${DUTY_META[activeDutyMode].label}.`,
+        variant: "destructive",
+      })
+      return
+    }
+    if (switchTargetMode !== "office" && !switchLocationInput.trim()) {
+      toast({
+        title: "Destination Required",
+        description: "Enter the community, substation, or site for this mid-shift dispatch.",
+        variant: "destructive",
+      })
+      return
+    }
+    if (dutyTimeline.length >= 20) {
+      toast({
+        title: "Transition Limit Reached",
+        description: "Maximum of 20 duty transitions can be logged in a single shift.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setBusy(true)
+    try {
+      const now = new Date()
+      const cleanLoc =
+        switchLocationInput.trim() || (switchTargetMode === "office" ? "Avenor Office" : "Field Site")
+      const cleanNote = switchNoteInput.trim() || null
+
+      const baseTimeline: DutyTimelineEvent[] =
+        dutyTimeline.length > 0
+          ? dutyTimeline
+          : [
+              {
+                mode: activeDutyMode,
+                timestamp: (checkInTime || now).toISOString(),
+                location: locationInput.trim() || (activeDutyMode === "office" ? "Avenor Office" : "Field Site"),
+                latitude,
+                longitude,
+                note: faultNote.trim() || null,
+              },
+            ]
+
+      const newEvent: DutyTimelineEvent = {
+        mode: switchTargetMode,
+        timestamp: now.toISOString(),
+        location: cleanLoc,
+        latitude: switchLatitude,
+        longitude: switchLongitude,
+        note: cleanNote,
+      }
+      const nextTimeline = [...baseTimeline, newEvent]
+
+      const nextStatus: ShiftStatus =
+        status === "overtime"
+          ? "overtime"
+          : switchTargetMode === "field_work"
+            ? "field_work"
+            : switchTargetMode === "emergency_callout"
+              ? "emergency"
+              : "in"
+
+      const mergedNote = cleanNote
+        ? faultNote.trim()
+          ? `${faultNote.trim()} | ${DUTY_META[switchTargetMode].label}: ${cleanNote}`.slice(0, 300)
+          : cleanNote
+        : faultNote.trim() || null
+
+      const response = await recordAttendance({
+        id: currentRecordId,
+        status: nextStatus,
+        dutyMode: switchTargetMode,
+        dutyTimeline: nextTimeline,
+        faultNote: mergedNote,
+      })
+
+      setActiveDutyMode(switchTargetMode)
+      setStatus(nextStatus)
+      setDutyTimeline(
+        response.record.dutyTimeline && response.record.dutyTimeline.length > 0
+          ? response.record.dutyTimeline
+          : nextTimeline,
+      )
+      if (mergedNote) setFaultNote(mergedNote)
+      setClockOutMethod(switchTargetMode === "office" ? "office" : "field")
+      setCheckOutLocationInput(cleanLoc)
+      setSwitchDutyDialogOpen(false)
+
+      const fromLabel = DUTY_META[activeDutyMode].label
+      const toLabel = DUTY_META[switchTargetMode].label
+      const coordTag =
+        switchLatitude !== null && switchLongitude !== null
+          ? ` [${switchLatitude.toFixed(5)}, ${switchLongitude.toFixed(5)}]`
+          : ""
+
+      await createAuditLog({
+        eventType: "Mid-Shift Duty Switch",
+        description: `${profile.name} switched from ${fromLabel} to ${toLabel} at ${cleanLoc}${coordTag} (${formatTimeShort(now)})`,
+        userRole: profile.role,
+        userName: profile.name,
+        userEmail: profile.email,
+      }).catch(() => {})
+
+      onAttendanceChange?.()
+
+      toast({
+        title: switchTargetMode === "office" ? "Returned to Office Duty" : `Switched to ${toLabel}`,
+        description: `Logged at ${formatTimeShort(now)} (${cleanLoc}) inside today's active shift.`,
+      })
+    } catch (error) {
+      toast({
+        title: "Duty Switch Failed",
+        description: error instanceof Error ? error.message : "Could not record mid-shift duty switch.",
+        variant: "destructive",
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const openClockOutModal = () => {
     const defaultMethod = activeDutyMode === "office" ? "office" : "field"
+    const latestSeg = dutyTimeline.length > 0 ? dutyTimeline[dutyTimeline.length - 1] : null
     setClockOutMethod(defaultMethod)
     setCheckOutLocationInput(
-      defaultMethod === "office" ? "Avenor Office" : locationInput.trim() || "",
+      defaultMethod === "office" ? "Avenor Office" : latestSeg?.location || locationInput.trim() || "",
     )
     setCheckOutNoteInput(faultNote)
     setCheckOutGpsError(null)
@@ -706,10 +923,12 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
         checkOutLocationInput.trim() ||
         (clockOutMethod === "field" ? locationInput.trim() || "Field Site" : "Avenor Office")
 
-      // Move shift into Pending Approval upon Field Clock-Out (or Emergency Call-Out when approval is required)
-      const shouldRequestApproval =
-        clockOutMethod === "field" ||
-        (activeDutyMode === "emergency_callout" && schedulePolicy.requireEmergencyApproval)
+      const hadFieldSegment =
+        activeDutyMode !== "office" ||
+        dutyTimeline.some((evt) => evt.mode === "field_work" || evt.mode === "emergency_callout")
+
+      // Move shift into Pending Approval upon Field Clock-Out or any shift that included mid-shift field/emergency work
+      const shouldRequestApproval = clockOutMethod === "field" || hadFieldSegment
 
       const nextApprovalStatus: AttendanceApprovalStatus | undefined = shouldRequestApproval
         ? "pending"
@@ -723,6 +942,8 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
         overtime: overtimeDuration,
         overtimeStartTime: finalOvertimeStartIso,
         status: "out",
+        dutyMode: activeDutyMode,
+        dutyTimeline: dutyTimeline.length > 0 ? dutyTimeline : undefined,
         clockOutMethod,
         checkOutLocation: finalLocation,
         checkOutLatitude: resolvedLat,
@@ -797,11 +1018,19 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
     setManualOutLng("")
     setShowManualCoords(false)
     setFaultNote("")
+    setDutyTimeline([])
     setLocationInput(selectedDutyMode === "office" ? "Avenor Office" : "")
   }
 
   const activeModeInfo = DUTY_META[activeDutyMode]
   const ActiveModeIcon = activeModeInfo.icon
+  const latestTimelineEvent = dutyTimeline.length > 0 ? dutyTimeline[dutyTimeline.length - 1] : null
+  const activeSiteDisplay = latestTimelineEvent?.location || locationInput || "Active Site"
+  const activeLatDisplay = latestTimelineEvent?.latitude ?? latitude
+  const activeLngDisplay = latestTimelineEvent?.longitude ?? longitude
+  const hasMidShiftFieldSegment =
+    activeDutyMode !== "office" ||
+    dutyTimeline.some((evt) => evt.mode === "field_work" || evt.mode === "emergency_callout")
   const isPastOfficeClose =
     status !== "out" &&
     status !== "overtime" &&
@@ -898,13 +1127,13 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
                     <span className="text-slate-300" aria-hidden="true">·</span>
                     <span className="inline-flex items-center gap-1">
                       <MapPin className="h-3.5 w-3.5 text-steel-blue" />
-                      {locationInput || "Active Site"}
+                      {activeSiteDisplay}
                     </span>
-                    {latitude !== null && longitude !== null && (
+                    {activeLatDisplay !== null && activeLngDisplay !== null && (
                       <>
                         <span className="text-slate-300" aria-hidden="true">·</span>
                         <span className="font-mono tabular-nums text-[11px] text-slate-500">
-                          {latitude.toFixed(5)}, {longitude.toFixed(5)}
+                          {activeLatDisplay.toFixed(5)}, {activeLngDisplay.toFixed(5)}
                         </span>
                       </>
                     )}
@@ -943,12 +1172,77 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
 
               {activeDutyMode !== "office" && (
                 <p className="text-xs text-slate-600">
-                  Shift is active in the field. When you complete <strong>Field Clock-Out</strong>, your full timeframe
-                  and end-of-day GPS coordinates will be sent for supervisor review.
+                  Shift is active in the field. You can <strong>Return to Office</strong> if heading back to Avenor HQ,
+                  or complete <strong>Field Clock-Out</strong> directly on-site to submit GPS and hours for supervisor
+                  review.
                 </p>
               )}
 
-              {faultNote && (
+              {activeDutyMode === "office" && dutyTimeline.length > 1 && hasMidShiftFieldSegment && (
+                <p className="text-xs text-slate-600">
+                  Back at Avenor Office after field dispatch. Your mid-shift field segment will be included for
+                  supervisor verification when you clock out.
+                </p>
+              )}
+
+              {/* Chronological Mid-Shift Duty Timeline */}
+              {dutyTimeline.length > 1 && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Shift Duty Timeline
+                    </span>
+                    <span className="text-[11px] font-medium text-steel-blue">
+                      {dutyTimeline.length - 1} mid-shift switch{dutyTimeline.length - 1 === 1 ? "" : "es"}
+                    </span>
+                  </div>
+                  <ol className="space-y-2">
+                    {dutyTimeline.map((evt, idx) => {
+                      const meta = DUTY_META[evt.mode]
+                      const EvtIcon = meta.icon
+                      const isCurrent = idx === dutyTimeline.length - 1
+                      return (
+                        <li key={`${evt.timestamp}-${idx}`} className="flex items-start gap-2.5 text-xs">
+                          <span
+                            className={cn(
+                              "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
+                              isCurrent
+                                ? "border-steel-blue bg-blue-50 text-steel-blue"
+                                : "border-slate-300 bg-white text-slate-500",
+                            )}
+                          >
+                            <EvtIcon className="h-3 w-3" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className={cn("font-semibold", isCurrent ? "text-navy" : "text-slate-700")}>
+                                {meta.label}
+                              </span>
+                              <span className="font-mono tabular-nums text-[11px] text-slate-500">
+                                {formatTimeShort(new Date(evt.timestamp))}
+                              </span>
+                              {evt.location && (
+                                <>
+                                  <span className="text-slate-300" aria-hidden="true">·</span>
+                                  <span className="text-slate-600 truncate max-w-[200px]">{evt.location}</span>
+                                </>
+                              )}
+                              {typeof evt.latitude === "number" && typeof evt.longitude === "number" && (
+                                <span className="font-mono text-[10px] text-emerald-700">
+                                  ({evt.latitude.toFixed(4)}, {evt.longitude.toFixed(4)})
+                                </span>
+                              )}
+                            </div>
+                            {evt.note && <p className="text-[11px] text-muted-foreground mt-0.5">{evt.note}</p>}
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                </div>
+              )}
+
+              {faultNote && dutyTimeline.length <= 1 && (
                 <p className="text-xs text-slate-600">
                   <span className="font-medium text-slate-800">Assignment Note:</span> {faultNote}
                 </p>
@@ -1053,6 +1347,19 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
                     >
                       <Coffee className="mr-2 h-4 w-4" />
                       Take Break
+                    </Button>
+                  )}
+
+                  {!officeOnly && status !== "break" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => openSwitchDutyModal(activeDutyMode === "office" ? "field_work" : "office")}
+                      disabled={busy}
+                      className="border-steel-blue/50 text-steel-blue hover:bg-blue-50 whitespace-nowrap"
+                    >
+                      <ArrowRightLeft className="mr-2 h-4 w-4" />
+                      {activeDutyMode === "office" ? "Dispatch to Field / Call-Out" : "Return to Office / Switch"}
                     </Button>
                   )}
 
@@ -1171,12 +1478,31 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
                 </div>
               </div>
 
+              {completedShift.dutyTimeline && completedShift.dutyTimeline.length > 1 && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Recorded Mid-Shift Duty Transitions ({completedShift.dutyTimeline.length - 1})
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-700">
+                    {completedShift.dutyTimeline.map((evt, idx) => (
+                      <span key={`${evt.timestamp}-${idx}`} className="inline-flex items-center gap-1">
+                        {idx > 0 && <span className="text-slate-400">→</span>}
+                        <span className="font-medium text-navy">{DUTY_META[evt.mode].label}</span>
+                        <span className="font-mono text-[11px] text-slate-500">
+                          ({formatTimeShort(new Date(evt.timestamp))})
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {completedShift.approvalStatus === "pending" && (
                 <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-950">
                   <AlertCircle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
                   <span>
-                    Status: <strong>Pending Approval</strong> — Your completed shift timeframe and end-of-day field GPS
-                    have been sent to your supervisor for one-step verification.
+                    Status: <strong>Pending Approval</strong> — Your completed shift timeframe, duty transitions, and
+                    field GPS have been sent to your supervisor for one-step verification.
                   </span>
                 </div>
               )}
@@ -1631,10 +1957,11 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
               </div>
             )}
 
-            {clockOutMethod === "field" && (
+            {(clockOutMethod === "field" || hasMidShiftFieldSegment) && (
               <p className="text-[11px] text-slate-600">
-                Your shift timeframe, end-of-day field GPS, and timestamp will be anchored on Ethereum Sepolia and
-                moved to <strong className="text-navy">Pending Approval</strong> for one-step supervisor review.
+                Your shift timeframe, duty transitions, GPS coordinates, and timestamp will be anchored on Ethereum
+                Sepolia and moved to <strong className="text-navy">Pending Approval</strong> for one-step supervisor
+                review.
               </p>
             )}
           </div>
@@ -1663,6 +1990,182 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
                 "Confirm Field Clock-Out"
               ) : (
                 "Confirm Clock-Out"
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Mid-Shift Duty Switch Dialog */}
+      <Dialog open={switchDutyDialogOpen} onOpenChange={setSwitchDutyDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-navy flex items-center gap-2">
+              <ArrowRightLeft className="h-4 w-4 text-steel-blue" />
+              Switch Duty Mid-Shift
+            </DialogTitle>
+            <DialogDescription>
+              Log a transition between Office, Field Work, and Emergency Call-Out inside today&apos;s active shift
+              without clocking out.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-1">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium text-slate-700">New Duty Mode</Label>
+              <div className="grid grid-cols-1 gap-2">
+                {(["office", "field_work", "emergency_callout"] as AttendanceDutyMode[]).map((mode) => {
+                  const meta = DUTY_META[mode]
+                  const Icon = meta.icon
+                  const isCurrent = mode === activeDutyMode
+                  const isSelected = mode === switchTargetMode
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      disabled={isCurrent}
+                      onClick={() => handleSelectSwitchTarget(mode)}
+                      className={cn(
+                        "flex items-center justify-between gap-2.5 rounded-lg border px-3.5 py-2.5 text-left transition-colors",
+                        isCurrent
+                          ? "border-slate-200 bg-slate-100/70 text-slate-400 cursor-not-allowed"
+                          : isSelected
+                            ? meta.activeSurface
+                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
+                      )}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <Icon className={cn("h-4 w-4 shrink-0 mt-0.5", isCurrent ? "text-slate-400" : meta.accentText)} />
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold">{meta.label}</div>
+                          <div className="text-[11px] text-muted-foreground">{meta.shortDesc}</div>
+                        </div>
+                      </div>
+                      {isCurrent && (
+                        <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500 shrink-0">
+                          Current
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="switchLocation" className="text-xs font-medium text-slate-700">
+                {switchTargetMode === "office" ? "Office Branch" : "Destination / Substation / Community"}
+              </Label>
+              <Input
+                id="switchLocation"
+                value={switchLocationInput}
+                onChange={(e) => setSwitchLocationInput(e.target.value)}
+                placeholder={
+                  switchTargetMode === "office"
+                    ? "Avenor Office"
+                    : "e.g., Kaneshie Substation, Odorkor Market Feeder 4"
+                }
+                className="h-9 text-sm"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium text-slate-700">
+                {switchTargetMode === "office" ? "GPS Pin (Optional)" : "Dispatch GPS Coordinates (Recommended)"}
+              </Label>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => captureCoordinates("switch")}
+                  disabled={capturingSwitchGps}
+                  className="h-9 flex-1 border-slate-300 text-slate-700 hover:bg-slate-50 font-normal"
+                >
+                  {capturingSwitchGps ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Navigation className="mr-1.5 h-3.5 w-3.5 text-steel-blue" />
+                  )}
+                  {capturingSwitchGps ? (
+                    "Acquiring GPS..."
+                  ) : switchLatitude !== null && switchLongitude !== null ? (
+                    <span className="font-mono tabular-nums text-xs">
+                      {switchLatitude.toFixed(5)}, {switchLongitude.toFixed(5)}
+                    </span>
+                  ) : (
+                    "Capture Current GPS"
+                  )}
+                </Button>
+                {switchLatitude !== null && switchLongitude !== null && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-9 px-2 text-xs text-muted-foreground"
+                    onClick={() => {
+                      setSwitchLatitude(null)
+                      setSwitchLongitude(null)
+                    }}
+                  >
+                    Clear
+                  </Button>
+                )}
+              </div>
+              {switchGpsError && <p className="text-xs text-amber-700">{switchGpsError}</p>}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="switchNote" className="text-xs font-medium text-slate-700">
+                Transition / Dispatch Note (Optional)
+              </Label>
+              <Input
+                id="switchNote"
+                value={switchNoteInput}
+                onChange={(e) => setSwitchNoteInput(e.target.value)}
+                placeholder={
+                  switchTargetMode === "office"
+                    ? "e.g., Returned to Avenor HQ after meter audit"
+                    : switchTargetMode === "emergency_callout"
+                      ? "e.g., Urgent transformer fault dispatch — Dansoman"
+                      : "e.g., Leaving office for postpaid meter verification"
+                }
+                className="h-9 text-sm"
+              />
+            </div>
+
+            {switchTargetMode !== "office" && (
+              <p className="text-[11px] text-slate-600">
+                Your shift timer continues uninterrupted. Because this shift includes a field segment, your full duty
+                timeline will be submitted for supervisor verification when you clock out.
+              </p>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSwitchDutyDialogOpen(false)}
+              disabled={busy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="bg-steel-blue hover:bg-steel-blue/90 text-white"
+              onClick={() => void handleConfirmSwitchDuty()}
+              disabled={busy || switchTargetMode === activeDutyMode}
+            >
+              {busy ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Logging Transition...
+                </>
+              ) : switchTargetMode === "office" ? (
+                "Confirm Return to Office"
+              ) : (
+                `Switch to ${DUTY_META[switchTargetMode].label}`
               )}
             </Button>
           </DialogFooter>

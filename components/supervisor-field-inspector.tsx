@@ -18,6 +18,8 @@ import {
   Compass,
   FileCheck2,
   Loader2,
+  Building2,
+  ArrowRightLeft,
 } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -33,6 +35,7 @@ import {
   createAuditLog,
   getSchedulePolicy,
   DEFAULT_SCHEDULE_POLICY,
+  hasFieldDutySegment,
   type AppUser,
   type AttendanceRecord,
   type SchedulePolicy,
@@ -71,11 +74,7 @@ interface InspectionAnalysis {
 
 function isFieldRecord(record: AttendanceRecord): boolean {
   return (
-    record.dutyMode === "field_work" ||
-    record.status === "field_work" ||
-    record.dutyMode === "emergency_callout" ||
-    record.status === "emergency" ||
-    record.clockOutMethod === "field" ||
+    hasFieldDutySegment(record) ||
     record.approvalStatus === "pending" ||
     record.approvalStatus === "approved" ||
     record.approvalStatus === "rejected"
@@ -83,7 +82,11 @@ function isFieldRecord(record: AttendanceRecord): boolean {
 }
 
 function getRecordCategory(record: AttendanceRecord): "field_work" | "emergency_callout" {
-  if (record.dutyMode === "emergency_callout" || record.status === "emergency") {
+  if (
+    record.dutyMode === "emergency_callout" ||
+    record.status === "emergency" ||
+    record.dutyTimeline?.some((evt) => evt.mode === "emergency_callout")
+  ) {
     return "emergency_callout"
   }
   return "field_work"
@@ -701,6 +704,15 @@ export function SupervisorFieldInspector({
                       <span className="font-mono tabular-nums font-medium text-navy">
                         {formatDurationHm(analysis.netSeconds)}
                       </span>
+                      {record.dutyTimeline && record.dutyTimeline.length > 1 && (
+                        <>
+                          <span className="text-slate-300" aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1 text-steel-blue font-medium">
+                            <ArrowRightLeft className="h-3 w-3" />
+                            {record.dutyTimeline.length - 1} switch{record.dutyTimeline.length - 1 === 1 ? "" : "es"}
+                          </span>
+                        </>
+                      )}
                     </div>
 
                     <div className="flex items-center justify-between gap-2 mt-1.5 text-[11px]">
@@ -964,6 +976,84 @@ export function SupervisorFieldInspector({
                     </div>
                   </div>
                 </div>
+
+                {/* Mid-Shift Duty Timeline (when worker switched between Office / Field / Emergency) */}
+                {activeItem.record.dutyTimeline && activeItem.record.dutyTimeline.length > 1 && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        Mid-Shift Duty Timeline
+                      </h3>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-steel-blue">
+                        <ArrowRightLeft className="h-3 w-3" />
+                        {activeItem.record.dutyTimeline.length - 1} transition
+                        {activeItem.record.dutyTimeline.length - 1 === 1 ? "" : "s"} logged
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
+                      <ol className="space-y-2.5">
+                        {activeItem.record.dutyTimeline.map((evt, idx) => {
+                          const isEmergencyEvt = evt.mode === "emergency_callout"
+                          const isFieldEvt = evt.mode === "field_work"
+                          const EvtIcon = isEmergencyEvt ? Zap : isFieldEvt ? Briefcase : Building2
+                          const label = isEmergencyEvt
+                            ? "Emergency Call-Out"
+                            : isFieldEvt
+                              ? "Field Work"
+                              : "Office Shift"
+                          return (
+                            <li key={`${evt.timestamp}-${idx}`} className="flex items-start gap-2.5 text-xs">
+                              <span
+                                className={cn(
+                                  "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border bg-white",
+                                  isEmergencyEvt
+                                    ? "border-amber-300 text-amber-700"
+                                    : isFieldEvt
+                                      ? "border-sky-300 text-sky-700"
+                                      : "border-slate-300 text-steel-blue",
+                                )}
+                              >
+                                <EvtIcon className="h-3 w-3" />
+                              </span>
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  <span className="font-semibold text-navy">
+                                    {idx + 1}. {label}
+                                  </span>
+                                  <span className="font-mono tabular-nums text-[11px] text-slate-500">
+                                    {formatExactTime(evt.timestamp)}
+                                  </span>
+                                  {evt.location && (
+                                    <>
+                                      <span className="text-slate-300" aria-hidden="true">·</span>
+                                      <span className="text-slate-700">{evt.location}</span>
+                                    </>
+                                  )}
+                                </div>
+                                {typeof evt.latitude === "number" && typeof evt.longitude === "number" && (
+                                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                    <span className="font-mono tabular-nums text-slate-600">
+                                      {evt.latitude.toFixed(6)}, {evt.longitude.toFixed(6)}
+                                    </span>
+                                    <a
+                                      href={`https://www.google.com/maps?q=${evt.latitude},${evt.longitude}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 font-medium text-steel-blue hover:underline"
+                                    >
+                                      Open Pin <ExternalLink className="h-3 w-3" />
+                                    </a>
+                                  </div>
+                                )}
+                                {evt.note && <p className="text-[11px] text-slate-600">{evt.note}</p>}
+                              </div>
+                            </li>
+                          )
+                        })}
+                      </ol>
+                    </div>
+                  </div>
+                )}
 
                 {/* Section 3: Field Note & Blockchain Proof */}
                 <div className="space-y-2.5">

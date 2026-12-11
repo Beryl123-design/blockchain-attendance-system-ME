@@ -37,6 +37,22 @@
         "checkOut": { "type": "string", "maxLength": 64 },
         "status": { "type": "string", "enum": ["in", "field_work", "emergency", "break", "overtime", "out", "present", "absent", "late", "leave"] },
         "dutyMode": { "type": "string", "enum": ["office", "field_work", "emergency_callout"] },
+        "dutyTimeline": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "mode": { "type": "string", "enum": ["office", "field_work", "emergency_callout"] },
+              "timestamp": { "type": "string", "maxLength": 64 },
+              "location": { "type": "string", "maxLength": 120 },
+              "latitude": { "type": "number" },
+              "longitude": { "type": "number" },
+              "note": { "type": "string", "maxLength": 300 }
+            },
+            "required": ["mode", "timestamp"]
+          }
+        },
         "totalBreakTime": { "type": "number" },
         "overtime": { "type": "number" },
         "breakStartTime": { "type": "string", "maxLength": 64 },

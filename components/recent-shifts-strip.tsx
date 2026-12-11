@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowRight, Briefcase, Building2, Clock, Zap } from "lucide-react"
+import { ArrowRight, ArrowRightLeft, Briefcase, Building2, Clock, Zap } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -114,21 +114,39 @@ export function RecentShiftsStrip({ records, onViewFullHistory }: RecentShiftsSt
                         {rec.date}
                       </TableCell>
                       <TableCell className="text-xs">
-                        <div className="flex items-center gap-1.5 font-medium text-navy">
-                          {isEmergency ? (
-                            <Zap className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                          ) : isField ? (
-                            <Briefcase className="h-3.5 w-3.5 text-sky-700 shrink-0" />
-                          ) : (
-                            <Building2 className="h-3.5 w-3.5 text-steel-blue shrink-0" />
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-1.5 font-medium text-navy">
+                            {isEmergency ? (
+                              <Zap className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                            ) : isField ? (
+                              <Briefcase className="h-3.5 w-3.5 text-sky-700 shrink-0" />
+                            ) : (
+                              <Building2 className="h-3.5 w-3.5 text-steel-blue shrink-0" />
+                            )}
+                            <span>
+                              {isEmergency ? "Emergency" : isField ? "Field Work" : "Office"}
+                            </span>
+                            <span className="text-slate-300" aria-hidden="true">·</span>
+                            <span className="font-normal text-slate-600 truncate max-w-[180px]">
+                              {rec.checkOutLocation || rec.location || "Avenor Office"}
+                            </span>
+                          </div>
+                          {rec.dutyTimeline && rec.dutyTimeline.length > 1 && (
+                            <div className="flex items-center gap-1 text-[11px] text-steel-blue">
+                              <ArrowRightLeft className="h-3 w-3 shrink-0" />
+                              <span className="truncate max-w-[260px]">
+                                {rec.dutyTimeline
+                                  .map((evt) =>
+                                    evt.mode === "emergency_callout"
+                                      ? "Emergency"
+                                      : evt.mode === "field_work"
+                                        ? "Field"
+                                        : "Office",
+                                  )
+                                  .join(" → ")}
+                              </span>
+                            </div>
                           )}
-                          <span>
-                            {isEmergency ? "Emergency" : isField ? "Field Work" : "Office"}
-                          </span>
-                          <span className="text-slate-300" aria-hidden="true">·</span>
-                          <span className="font-normal text-slate-600 truncate max-w-[180px]">
-                            {rec.checkOutLocation || rec.location || "Avenor Office"}
-                          </span>
                         </div>
                       </TableCell>
                       <TableCell className="font-mono tabular-nums text-xs whitespace-nowrap text-slate-700">

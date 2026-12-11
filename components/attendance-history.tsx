@@ -14,6 +14,7 @@ import {
   MapPin,
   Briefcase,
   Zap,
+  ArrowRightLeft,
 } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -21,7 +22,12 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "@/components/ui/use-toast"
-import { getAttendanceRecords, verifyAttendanceRecord, type AttendanceRecord } from "@/lib/api-client"
+import {
+  getAttendanceRecords,
+  verifyAttendanceRecord,
+  hasFieldDutySegment,
+  type AttendanceRecord,
+} from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
 
 export function AttendanceHistory() {
@@ -188,7 +194,7 @@ export function AttendanceHistory() {
   const filteredRecords = attendanceRecords.filter((record) => {
     if (filter === "all") return true
     if (filter === "field") {
-      return record.dutyMode === "field_work" || record.dutyMode === "emergency_callout" || record.clockOutMethod === "field"
+      return hasFieldDutySegment(record)
     }
     if (filter === "pending_approval") {
       return record.approvalStatus === "pending"
@@ -275,6 +281,24 @@ export function AttendanceHistory() {
                           {getDutyBadge(record)}
                           {getApprovalBadge(record)}
                         </div>
+                        {record.dutyTimeline && record.dutyTimeline.length > 1 && (
+                          <div className="flex items-start gap-1 text-[11px] text-steel-blue">
+                            <ArrowRightLeft className="h-3 w-3 shrink-0 mt-0.5" />
+                            <span>
+                              {record.dutyTimeline
+                                .map((evt) => {
+                                  const label =
+                                    evt.mode === "emergency_callout"
+                                      ? "Emergency"
+                                      : evt.mode === "field_work"
+                                        ? "Field"
+                                        : "Office"
+                                  return `${label} (${formatTime(evt.timestamp)})`
+                                })
+                                .join(" → ")}
+                            </span>
+                          </div>
+                        )}
                         {(record.location || (record.latitude !== null && record.latitude !== undefined)) && (
                           <div className="flex items-center gap-1 text-xs text-slate-600">
                             <MapPin className="h-3 w-3 text-steel-blue shrink-0" />

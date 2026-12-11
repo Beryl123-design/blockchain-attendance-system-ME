@@ -43,6 +43,10 @@ service cloud.firestore {
       return !(field in data) || data[field] == null || (data[field] is string && data[field] in allowed);
     }
 
+    function isOptionalList(data, field, maxItems) {
+      return !(field in data) || data[field] == null || (data[field] is list && data[field].size() <= maxItems);
+    }
+
     function isBootstrappedAdmin() {
       return isVerifiedUser() && request.auth.token.email == 'beryldanso@gmail.com';
     }
@@ -123,7 +127,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'userId', 'userName', 'userEmail', 'department', 'date', 'checkIn', 'checkOut',
-          'status', 'dutyMode', 'totalBreakTime', 'overtime', 'breakStartTime', 'overtimeStartTime',
+          'status', 'dutyMode', 'dutyTimeline', 'totalBreakTime', 'overtime', 'breakStartTime', 'overtimeStartTime',
           'location', 'latitude', 'longitude', 'checkOutLocation', 'checkOutLatitude', 'checkOutLongitude',
           'clockOutMethod', 'faultNote', 'approvalStatus', 'approvedBy', 'approvalComment',
           'blockchainHash', 'txHash', 'checkOutHash', 'checkOutTxHash', 'verified', 'createdAt', 'updatedAt'
@@ -137,6 +141,7 @@ service cloud.firestore {
         && isOptionalString(data, 'checkOut', 64)
         && data.status in ['in', 'field_work', 'emergency', 'break', 'overtime', 'out', 'present', 'absent', 'late', 'leave']
         && isOptionalEnum(data, 'dutyMode', ['office', 'field_work', 'emergency_callout'])
+        && isOptionalList(data, 'dutyTimeline', 20)
         && data.totalBreakTime is number && data.totalBreakTime >= 0 && data.totalBreakTime <= 604800
         && data.overtime is number && data.overtime >= 0 && data.overtime <= 604800
         && isOptionalString(data, 'breakStartTime', 64)
@@ -165,6 +170,7 @@ service cloud.firestore {
       return isValidId(data.userId)
         && data.status in ['in', 'field_work', 'emergency', 'break', 'overtime', 'out', 'present', 'absent', 'late', 'leave']
         && isOptionalEnum(data, 'dutyMode', ['office', 'field_work', 'emergency_callout'])
+        && isOptionalList(data, 'dutyTimeline', 20)
         && isOptionalString(data, 'checkOut', 64)
         && isOptionalNumber(data, 'totalBreakTime', 0, 604800)
         && isOptionalNumber(data, 'overtime', 0, 604800)
@@ -417,7 +423,7 @@ service cloud.firestore {
           (
             isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'checkOut', 'status', 'dutyMode', 'totalBreakTime', 'overtime',
+              'checkOut', 'status', 'dutyMode', 'dutyTimeline', 'totalBreakTime', 'overtime',
               'breakStartTime', 'overtimeStartTime', 'location', 'latitude', 'longitude',
               'checkOutLocation', 'checkOutLatitude', 'checkOutLongitude', 'clockOutMethod',
               'faultNote', 'approvalStatus', 'approvedBy', 'approvalComment',
@@ -428,7 +434,7 @@ service cloud.firestore {
             existing().userId == request.auth.uid
             && existing().status != 'out'
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'checkOut', 'status', 'totalBreakTime', 'overtime',
+              'checkOut', 'status', 'dutyMode', 'dutyTimeline', 'totalBreakTime', 'overtime',
               'breakStartTime', 'overtimeStartTime', 'location', 'latitude', 'longitude',
               'checkOutLocation', 'checkOutLatitude', 'checkOutLongitude', 'clockOutMethod',
               'faultNote', 'approvalStatus', 'checkOutHash', 'checkOutTxHash', 'updatedAt'

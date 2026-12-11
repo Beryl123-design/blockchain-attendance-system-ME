@@ -33,6 +33,7 @@ import {
   ShieldCheck,
   ExternalLink,
   Loader2,
+  ArrowRightLeft,
 } from "lucide-react"
 import { TimeTracking } from "@/components/time-tracking"
 import { AttendanceHistory } from "@/components/attendance-history"
@@ -742,9 +743,13 @@ export function SupervisorDashboard() {
                     ) : (
                       <div className="space-y-3">
                         {pendingFieldShifts.map((shift) => {
-                          const isEmergency = shift.dutyMode === "emergency_callout" || shift.status === "emergency"
+                          const isEmergency =
+                            shift.dutyMode === "emergency_callout" ||
+                            shift.status === "emergency" ||
+                            Boolean(shift.dutyTimeline?.some((evt) => evt.mode === "emergency_callout"))
                           const isUnassigned = isUnassignedDepartment(shift.department)
                           const isBusy = quickReviewId === shift.id
+                          const switchCount = shift.dutyTimeline && shift.dutyTimeline.length > 1 ? shift.dutyTimeline.length - 1 : 0
                           return (
                             <div
                               key={shift.id}
@@ -768,6 +773,12 @@ export function SupervisorDashboard() {
                                     )}
                                     {isEmergency ? "Emergency Call-Out" : "Field Work"}
                                   </Badge>
+                                  {switchCount > 0 && (
+                                    <Badge variant="outline" className="border-blue-200 bg-blue-50 text-steel-blue text-[11px]">
+                                      <ArrowRightLeft className="mr-1 h-3 w-3" />
+                                      {switchCount} mid-shift switch{switchCount === 1 ? "" : "es"}
+                                    </Badge>
+                                  )}
                                   <Badge variant="outline" className="text-[11px]">
                                     {isUnassigned ? "General (Unassigned)" : shift.department}
                                   </Badge>
@@ -788,6 +799,20 @@ export function SupervisorDashboard() {
                                       )}
                                   </span>
                                 </div>
+                                {switchCount > 0 && shift.dutyTimeline && (
+                                  <p className="text-[11px] text-slate-600">
+                                    Path:{" "}
+                                    {shift.dutyTimeline
+                                      .map((evt) =>
+                                        evt.mode === "emergency_callout"
+                                          ? "Emergency"
+                                          : evt.mode === "field_work"
+                                            ? "Field Work"
+                                            : "Office",
+                                      )
+                                      .join(" → ")}
+                                  </p>
+                                )}
                                 {shift.faultNote && (
                                   <p className="text-xs text-slate-600 truncate">Note: {shift.faultNote}</p>
                                 )}
@@ -995,17 +1020,38 @@ export function SupervisorDashboard() {
                                             : rec.status}
                                     </Badge>
                                   </div>
-                                  {(rec.location || typeof rec.latitude === "number") && (
-                                    <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                                      <MapPin className="h-3 w-3 text-steel-blue shrink-0" />
-                                      <span>{rec.location || "Office"}</span>
-                                      {typeof rec.latitude === "number" && typeof rec.longitude === "number" && (
-                                        <span className="font-mono">
-                                          ({rec.latitude.toFixed(4)}, {rec.longitude.toFixed(4)})
-                                        </span>
-                                      )}
-                                    </div>
-                                  )}
+                                  {(() => {
+                                    const latestEvt =
+                                      rec.dutyTimeline && rec.dutyTimeline.length > 0
+                                        ? rec.dutyTimeline[rec.dutyTimeline.length - 1]
+                                        : null
+                                    const siteLabel = latestEvt?.location || rec.location || "Office"
+                                    const siteLat = latestEvt?.latitude ?? rec.latitude
+                                    const siteLng = latestEvt?.longitude ?? rec.longitude
+                                    const switched = Boolean(rec.dutyTimeline && rec.dutyTimeline.length > 1)
+                                    return (
+                                      <>
+                                        {(siteLabel || typeof siteLat === "number") && (
+                                          <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                                            <MapPin className="h-3 w-3 text-steel-blue shrink-0" />
+                                            <span>{siteLabel}</span>
+                                            {typeof siteLat === "number" && typeof siteLng === "number" && (
+                                              <span className="font-mono">
+                                                ({siteLat.toFixed(4)}, {siteLng.toFixed(4)})
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
+                                        {switched && (
+                                          <div className="flex items-center gap-1 text-[10px] font-medium text-steel-blue">
+                                            <ArrowRightLeft className="h-2.5 w-2.5 shrink-0" />
+                                            {rec.dutyTimeline!.length - 1} mid-shift switch
+                                            {rec.dutyTimeline!.length - 1 === 1 ? "" : "es"}
+                                          </div>
+                                        )}
+                                      </>
+                                    )
+                                  })()}
                                 </div>
                               ) : (
                                 <Badge variant="outline">Not Clocked In</Badge>
