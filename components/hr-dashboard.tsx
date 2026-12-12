@@ -23,6 +23,10 @@ import {
   BarChart,
   UserIcon,
   AlertTriangle,
+  CalendarRange,
+  ClipboardList,
+  FileWarning,
+  Laptop,
 } from "lucide-react"
 import { UsersList } from "@/components/users-list"
 import { AddUserForm } from "@/components/add-user-form"
@@ -38,18 +42,26 @@ import { UserProfile } from "@/components/user-profile"
 import { IssuesList } from "@/components/issues-list"
 import { NotificationsPanel } from "@/components/notifications-panel"
 import { CybersecurityAwareness } from "@/components/cybersecurity-awareness"
+import { OfficeRequisitionsPanel, ShiftRosterPanel } from "@/components/office-operations-panel"
+import { AuditExceptionsPanel } from "@/components/audit-exceptions-panel"
+import { ITRequestsPanel } from "@/components/it-requests-panel"
 import { useAuth } from "@/components/auth-provider"
 import {
   getUsers,
   getAttendanceRecords,
   getLeaveApplications,
+  getOfficeRequisitions,
+  getAuditExceptions,
   getAuditLogs,
   createAuditLog,
   type AppUser,
   type AttendanceRecord,
   type LeaveApplication,
+  type OfficeRequisitionRecord,
+  type AuditExceptionRecord,
   type AuditLogRecord,
 } from "@/lib/api-client"
+import { departmentsMatch } from "@/lib/departments"
 
 export function HRDashboard() {
   const { profile, signOutUser } = useAuth()
@@ -57,6 +69,8 @@ export function HRDashboard() {
   const [users, setUsers] = useState<AppUser[]>([])
   const [todayAttendance, setTodayAttendance] = useState<AttendanceRecord[]>([])
   const [leaveApplications, setLeaveApplications] = useState<LeaveApplication[]>([])
+  const [pendingRequisitionsCount, setPendingRequisitionsCount] = useState(0)
+  const [openAuditFindingsCount, setOpenAuditFindingsCount] = useState(0)
   const [recentActivities, setRecentActivities] = useState<AuditLogRecord[]>([])
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [showLeaveRequestsDialog, setShowLeaveRequestsDialog] = useState(false)
@@ -68,15 +82,32 @@ export function HRDashboard() {
     if (!profile) return
     setIsRefreshing(true)
     try {
-      const [usersData, attendanceRes, leavesRes, logsData] = await Promise.all([
+      const [usersData, attendanceRes, leavesRes, requisitionsData, auditData, logsData] = await Promise.all([
         getUsers(profile),
         getAttendanceRecords({ allUsers: true, date: today }),
         getLeaveApplications({ allUsers: true }),
+        getOfficeRequisitions({ allUsers: true }).catch(() => [] as OfficeRequisitionRecord[]),
+        getAuditExceptions().catch(() => [] as AuditExceptionRecord[]),
         getAuditLogs({ allUsers: true, max: 20 }),
       ])
       setUsers(usersData)
       setTodayAttendance(attendanceRes.records)
       setLeaveApplications(leavesRes.applications)
+      setPendingRequisitionsCount(
+        requisitionsData.filter(
+          (r) =>
+            r.status === "pending" &&
+            (r.targetUnit.toLowerCase().includes("human resources") ||
+              departmentsMatch(r.department, "Human Resources")),
+        ).length,
+      )
+      setOpenAuditFindingsCount(
+        auditData.filter(
+          (e) =>
+            departmentsMatch(e.targetDepartment, "Human Resources") &&
+            (e.status === "open" || e.status === "remediation_submitted"),
+        ).length,
+      )
       setRecentActivities(logsData)
     } catch (error) {
       console.error("Failed to load HR dashboard data:", error)
@@ -141,8 +172,20 @@ export function HRDashboard() {
     { id: "time-tracking", label: "My Attendance", icon: Clock },
     { id: "employees", label: "Employees", icon: Users },
     { id: "add-employee", label: "Add Employee", icon: UserPlus },
+    { id: "roster", label: "Shift Roster", icon: CalendarRange },
+    {
+      id: "requisitions",
+      label: pendingRequisitionsCount > 0 ? `Requisitions (${pendingRequisitionsCount})` : "Requisitions",
+      icon: ClipboardList,
+    },
     { id: "leave", label: "Leave Management", icon: Calendar },
     { id: "payroll", label: "Payroll", icon: DollarSign },
+    {
+      id: "audit",
+      label: openAuditFindingsCount > 0 ? `Audit Findings (${openAuditFindingsCount})` : "Audit Findings",
+      icon: FileWarning,
+    },
+    { id: "it-requests", label: "IT Requests", icon: Laptop },
     { id: "reports", label: "Attendance Reports", icon: FileText },
     { id: "analytics", label: "Analytics", icon: BarChart },
     { id: "issues", label: "Issues", icon: AlertTriangle },
@@ -176,7 +219,7 @@ export function HRDashboard() {
           </div>
         </div>
 
-        <nav className="flex-1 p-4 space-y-1">
+        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon
             return (
@@ -335,11 +378,25 @@ export function HRDashboard() {
           )}
           {activeTab === "employees" && <UsersList />}
           {activeTab === "add-employee" && <AddUserForm />}
+          {activeTab === "roster" && (
+            <ShiftRosterPanel mode="hr" teamMembers={users} onChanged={loadData} />
+          )}
+          {activeTab === "requisitions" && (
+            <OfficeRequisitionsPanel
+              mode="reviewer"
+              reviewerDepartment="Human Resources"
+              onChanged={loadData}
+            />
+          )}
           {activeTab === "leave" && <LeaveManagement userRole="hr" />}
           {activeTab === "payroll" && <PayrollManagement />}
+          {activeTab === "audit" && (
+            <AuditExceptionsPanel mode="department" department="Human Resources" onChanged={loadData} />
+          )}
+          {activeTab === "it-requests" && <ITRequestsPanel mode="staff" onChanged={loadData} />}
           {activeTab === "reports" && <AttendanceReport />}
           {activeTab === "analytics" && <AnalyticsDashboard />}
-          {activeTab === "issues" && <IssuesList />}
+          {activeTab === "issues" && <IssuesList mode="hr" onChanged={loadData} />}
           {activeTab === "profile" && <UserProfile />}
           {activeTab === "settings" && <HRSettings />}
         </main>

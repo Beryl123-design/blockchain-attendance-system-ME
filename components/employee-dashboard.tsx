@@ -24,6 +24,12 @@ import {
   RefreshCw,
   Save,
   Send,
+  Wrench,
+  Receipt,
+  HardHat,
+  Laptop,
+  ClipboardList,
+  CalendarRange,
 } from "lucide-react"
 import { TimeTracking } from "@/components/time-tracking"
 import { AttendanceHistory } from "@/components/attendance-history"
@@ -33,10 +39,17 @@ import { UserProfile } from "@/components/user-profile"
 import { EmployeeAnalytics } from "@/components/employee-analytics"
 import { CybersecurityAwareness } from "@/components/cybersecurity-awareness"
 import { NotificationsPanel } from "@/components/notifications-panel"
+import { WorkOrdersPanel } from "@/components/work-orders-panel"
+import { ExpenseClaimsPanel } from "@/components/expense-claims-panel"
+import { SafetyChecklistsPanel } from "@/components/safety-checklists-panel"
+import { ITRequestsPanel } from "@/components/it-requests-panel"
+import { OfficeRequisitionsPanel, ShiftRosterPanel } from "@/components/office-operations-panel"
 import { useAuth } from "@/components/auth-provider"
 import {
   getAttendanceRecords,
   getLeaveApplications,
+  getWorkOrders,
+  getExpenseClaims,
   getAuditLogs,
   getSettings,
   saveSettings,
@@ -44,8 +57,11 @@ import {
   createAuditLog,
   type AttendanceRecord,
   type LeaveApplication,
+  type WorkOrderRecord,
+  type ExpenseClaimRecord,
   type AuditLogRecord,
 } from "@/lib/api-client"
+import { departmentsMatch, supportsWorkOrders } from "@/lib/departments"
 
 interface UserSettings {
   emailNotifications: boolean
@@ -69,6 +85,8 @@ export function EmployeeDashboard() {
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([])
   const [leaveApplications, setLeaveApplications] = useState<LeaveApplication[]>([])
   const [recentActivities, setRecentActivities] = useState<AuditLogRecord[]>([])
+  const [openWorkOrdersCount, setOpenWorkOrdersCount] = useState(0)
+  const [pendingClaimsCount, setPendingClaimsCount] = useState(0)
   const [userSettings, setUserSettings] = useState<UserSettings>(DEFAULT_USER_SETTINGS)
   const [isLoading, setIsLoading] = useState(false)
   const [isSavingSettings, setIsSavingSettings] = useState(false)
@@ -79,18 +97,30 @@ export function EmployeeDashboard() {
   const [issueDescription, setIssueDescription] = useState("")
   const [isSubmittingIssue, setIsSubmittingIssue] = useState(false)
 
+  const canUseWorkOrders = supportsWorkOrders(profile?.department)
+  const canUseSafetyChecklists =
+    canUseWorkOrders || departmentsMatch(profile?.department, "Health, Safety & Environment (HSE)")
+
   const loadData = useCallback(async () => {
     if (!profile) return
     setIsLoading(true)
     try {
-      const [attRes, leaveRes, logs, savedSettings] = await Promise.all([
+      const [attRes, leaveRes, workOrders, claims, logs, savedSettings] = await Promise.all([
         getAttendanceRecords({ userId: profile.uid }),
         getLeaveApplications({ userId: profile.uid }),
+        supportsWorkOrders(profile.department)
+          ? getWorkOrders({ assignedToId: profile.uid }).catch(() => [] as WorkOrderRecord[])
+          : Promise.resolve([] as WorkOrderRecord[]),
+        getExpenseClaims({ userId: profile.uid }).catch(() => [] as ExpenseClaimRecord[]),
         getAuditLogs({ max: 15 }),
         getSettings<UserSettings>(`user_${profile.uid}`, DEFAULT_USER_SETTINGS),
       ])
       setAttendanceRecords(attRes.records)
       setLeaveApplications(leaveRes.applications)
+      setOpenWorkOrdersCount(
+        workOrders.filter((w) => w.status !== "completed" && w.status !== "cancelled").length,
+      )
+      setPendingClaimsCount(claims.filter((c) => c.status === "pending").length)
       setRecentActivities(logs)
       setUserSettings(savedSettings)
     } catch (error) {
@@ -209,6 +239,24 @@ export function EmployeeDashboard() {
 
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+    ...(canUseWorkOrders
+      ? [
+          {
+            id: "work-orders",
+            label: openWorkOrdersCount > 0 ? `Work Orders (${openWorkOrdersCount})` : "Work Orders",
+            icon: Wrench,
+          },
+        ]
+      : []),
+    ...(canUseSafetyChecklists ? [{ id: "safety", label: "Safety & PPE", icon: HardHat }] : []),
+    { id: "roster", label: "My Shift Roster", icon: CalendarRange },
+    {
+      id: "claims",
+      label: pendingClaimsCount > 0 ? `Allowance & Claims (${pendingClaimsCount})` : "Allowance & Claims",
+      icon: Receipt,
+    },
+    { id: "it-requests", label: "IT Requests", icon: Laptop },
+    { id: "requisitions", label: "Requisitions", icon: ClipboardList },
     { id: "history", label: "Attendance History", icon: History },
     { id: "leave", label: "Leave Requests", icon: Calendar },
     { id: "analytics", label: "My Analytics", icon: BarChart },
@@ -243,7 +291,7 @@ export function EmployeeDashboard() {
           </div>
         </div>
 
-        <nav className="flex-1 p-4 space-y-1">
+        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon
             return (
@@ -407,6 +455,16 @@ export function EmployeeDashboard() {
             </>
           )}
 
+          {activeTab === "work-orders" && canUseWorkOrders && (
+            <WorkOrdersPanel mode="employee" department={profile?.department} onChanged={loadData} />
+          )}
+          {activeTab === "safety" && canUseSafetyChecklists && (
+            <SafetyChecklistsPanel mode="staff" onChanged={loadData} />
+          )}
+          {activeTab === "roster" && <ShiftRosterPanel mode="employee" onChanged={loadData} />}
+          {activeTab === "claims" && <ExpenseClaimsPanel mode="staff" onChanged={loadData} />}
+          {activeTab === "it-requests" && <ITRequestsPanel mode="staff" onChanged={loadData} />}
+          {activeTab === "requisitions" && <OfficeRequisitionsPanel mode="staff" onChanged={loadData} />}
           {activeTab === "history" && <AttendanceHistory />}
           {activeTab === "leave" && <LeaveForm />}
           {activeTab === "analytics" && <EmployeeAnalytics />}

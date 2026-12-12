@@ -35,6 +35,14 @@ import {
   UserIcon,
   ExternalLink,
   MapPin,
+  Wrench,
+  Receipt,
+  HardHat,
+  Laptop,
+  FileWarning,
+  ClipboardList,
+  CalendarRange,
+  Sparkles,
 } from "lucide-react"
 import { AddUserForm } from "@/components/add-user-form"
 import { UsersList } from "@/components/users-list"
@@ -47,12 +55,26 @@ import { TimeTracking } from "@/components/time-tracking"
 import { AttendanceHistory } from "@/components/attendance-history"
 import { NotificationsPanel } from "@/components/notifications-panel"
 import { BlockchainLedgerCard } from "@/components/blockchain-ledger-card"
+import { WorkOrdersPanel } from "@/components/work-orders-panel"
+import { ExpenseClaimsPanel } from "@/components/expense-claims-panel"
+import { SafetyChecklistsPanel } from "@/components/safety-checklists-panel"
+import { ITRequestsPanel } from "@/components/it-requests-panel"
+import { AuditExceptionsPanel } from "@/components/audit-exceptions-panel"
+import { OfficeRequisitionsPanel, ShiftRosterPanel } from "@/components/office-operations-panel"
+import { DepartmentSeederPanel } from "@/components/department-seeder-panel"
+import { analyzeDepartmentCoverage } from "@/lib/department-seed"
 import { useAuth } from "@/components/auth-provider"
 import {
   getUsers,
   getAttendanceRecords,
   getLeaveApplications,
   getIssues,
+  getWorkOrders,
+  getExpenseClaims,
+  getSafetyChecklists,
+  getITRequests,
+  getAuditExceptions,
+  getOfficeRequisitions,
   getAuditLogs,
   getSettings,
   saveSettings,
@@ -60,6 +82,12 @@ import {
   type AppUser,
   type AttendanceRecord,
   type LeaveApplication,
+  type WorkOrderRecord,
+  type ExpenseClaimRecord,
+  type SafetyChecklistRecord,
+  type ITRequestRecord,
+  type AuditExceptionRecord,
+  type OfficeRequisitionRecord,
   type AuditLogRecord,
 } from "@/lib/api-client"
 
@@ -122,6 +150,12 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
   const [pendingCalloutsCount, setPendingCalloutsCount] = useState(0)
   const [leaveApplications, setLeaveApplications] = useState<LeaveApplication[]>([])
   const [openIssuesCount, setOpenIssuesCount] = useState(0)
+  const [openWorkOrdersCount, setOpenWorkOrdersCount] = useState(0)
+  const [pendingClaimsCount, setPendingClaimsCount] = useState(0)
+  const [flaggedSafetyCount, setFlaggedSafetyCount] = useState(0)
+  const [pendingITRequestsCount, setPendingITRequestsCount] = useState(0)
+  const [openAuditExceptionsCount, setOpenAuditExceptionsCount] = useState(0)
+  const [pendingRequisitionsCount, setPendingRequisitionsCount] = useState(0)
   const [recentActivities, setRecentActivities] = useState<AuditLogRecord[]>([])
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [isSavingSettings, setIsSavingSettings] = useState(false)
@@ -133,16 +167,35 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
     if (!profile) return
     setIsRefreshing(true)
     try {
-      const [usersData, attendanceRes, allAttendanceRes, leavesRes, issuesRes, logsData, savedSettings] =
-        await Promise.all([
-          getUsers(profile),
-          getAttendanceRecords({ allUsers: true, date: today }),
-          getAttendanceRecords({ allUsers: true }),
-          getLeaveApplications({ allUsers: true }),
-          getIssues({ allUsers: true }),
-          getAuditLogs({ allUsers: true, max: 20 }),
-          getSettings<AdminSettings>("admin", DEFAULT_ADMIN_SETTINGS),
-        ])
+      const [
+        usersData,
+        attendanceRes,
+        allAttendanceRes,
+        leavesRes,
+        issuesRes,
+        workOrdersData,
+        claimsData,
+        safetyData,
+        itRequestsData,
+        auditExceptionsData,
+        requisitionsData,
+        logsData,
+        savedSettings,
+      ] = await Promise.all([
+        getUsers(profile),
+        getAttendanceRecords({ allUsers: true, date: today }),
+        getAttendanceRecords({ allUsers: true }),
+        getLeaveApplications({ allUsers: true }),
+        getIssues({ allUsers: true }),
+        getWorkOrders({ allUsers: true }).catch(() => [] as WorkOrderRecord[]),
+        getExpenseClaims({ allUsers: true }).catch(() => [] as ExpenseClaimRecord[]),
+        getSafetyChecklists({ allUsers: true }).catch(() => [] as SafetyChecklistRecord[]),
+        getITRequests({ allUsers: true }).catch(() => [] as ITRequestRecord[]),
+        getAuditExceptions().catch(() => [] as AuditExceptionRecord[]),
+        getOfficeRequisitions({ allUsers: true }).catch(() => [] as OfficeRequisitionRecord[]),
+        getAuditLogs({ allUsers: true, max: 20 }),
+        getSettings<AdminSettings>("admin", DEFAULT_ADMIN_SETTINGS),
+      ])
 
       setUsers(usersData)
       setTodayAttendance(attendanceRes.records)
@@ -152,7 +205,26 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
         ).length,
       )
       setLeaveApplications(leavesRes.applications)
-      setOpenIssuesCount(issuesRes.issues.filter((i) => i.status !== "solved" && i.status !== "closed").length)
+      setOpenIssuesCount(
+        issuesRes.issues.filter(
+          (i) =>
+            (i.routingTarget === "admin" || Boolean(i.escalated)) &&
+            i.status !== "solved" &&
+            i.status !== "closed",
+        ).length,
+      )
+      setOpenWorkOrdersCount(
+        workOrdersData.filter((w) => w.status !== "completed" && w.status !== "cancelled").length,
+      )
+      setPendingClaimsCount(claimsData.filter((c) => c.status === "pending").length)
+      setFlaggedSafetyCount(
+        safetyData.filter((s) => s.status === "action_required" || (s.incidentFlag && s.status !== "closed")).length,
+      )
+      setPendingITRequestsCount(itRequestsData.filter((r) => r.status === "pending").length)
+      setOpenAuditExceptionsCount(
+        auditExceptionsData.filter((e) => e.status === "open" || e.status === "remediation_submitted").length,
+      )
+      setPendingRequisitionsCount(requisitionsData.filter((r) => r.status === "pending").length)
       setRecentActivities(logsData)
       setSettings({ ...DEFAULT_ADMIN_SETTINGS, ...savedSettings })
     } catch (error) {
@@ -241,14 +313,55 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
 
   const userName = profile?.name || "Administrator"
   const userEmail = profile?.email || ""
+  const missingDeptHeadsCount = analyzeDepartmentCoverage(users).filter((c) => !c.hasSupervisor).length
 
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "analytics", label: "Analytics", icon: BarChart },
+    {
+      id: "work-orders",
+      label: openWorkOrdersCount > 0 ? `Work Orders (${openWorkOrdersCount})` : "Work Orders",
+      icon: Wrench,
+    },
+    {
+      id: "safety",
+      label: flaggedSafetyCount > 0 ? `HSE Safety (${flaggedSafetyCount})` : "HSE Safety",
+      icon: HardHat,
+    },
+    {
+      id: "claims",
+      label: pendingClaimsCount > 0 ? `Expense Claims (${pendingClaimsCount})` : "Expense Claims",
+      icon: Receipt,
+    },
+    {
+      id: "it-requests",
+      label: pendingITRequestsCount > 0 ? `IT Requests (${pendingITRequestsCount})` : "IT Requests",
+      icon: Laptop,
+    },
+    {
+      id: "audit",
+      label: openAuditExceptionsCount > 0 ? `Audit Exceptions (${openAuditExceptionsCount})` : "Audit Exceptions",
+      icon: FileWarning,
+    },
+    {
+      id: "requisitions",
+      label: pendingRequisitionsCount > 0 ? `Requisitions (${pendingRequisitionsCount})` : "Requisitions",
+      icon: ClipboardList,
+    },
+    { id: "roster", label: "Shift Roster", icon: CalendarRange },
     { id: "users", label: "Users", icon: Users },
     { id: "add-user", label: "Add User", icon: UserPlus },
+    {
+      id: "department-seed",
+      label: missingDeptHeadsCount > 0 ? `Dept Setup (${missingDeptHeadsCount})` : "Dept Coverage & Seed",
+      icon: Sparkles,
+    },
     { id: "bulletins", label: "Security Tips", icon: Shield },
-    { id: "issues", label: "Issues", icon: AlertTriangle },
+    {
+      id: "issues",
+      label: openIssuesCount > 0 ? `Issues (${openIssuesCount})` : "Issues & Audit Log",
+      icon: AlertTriangle,
+    },
     { id: "profile", label: "My Profile", icon: UserIcon },
     { id: "settings", label: "Settings", icon: Settings },
   ]
@@ -279,7 +392,7 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
           </div>
         </div>
 
-        <nav className="flex-1 p-4 space-y-1">
+        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon
             return (
@@ -363,15 +476,34 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
                 </Alert>
               )}
 
+              {missingDeptHeadsCount > 0 && (
+                <Alert className="border-blue-200 bg-blue-50/70">
+                  <Sparkles className="h-4 w-4 text-steel-blue" />
+                  <AlertDescription className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-navy">
+                    <span>
+                      {missingDeptHeadsCount} of 15 ECG department{missingDeptHeadsCount === 1 ? " is" : "s are"} missing a
+                      Department Head / Supervisor. Seed missing leaders, gender-balanced teams, and departmental mockup data in one click.
+                    </span>
+                    <Button
+                      size="sm"
+                      className="bg-steel-blue hover:bg-steel-blue/90 text-white shrink-0"
+                      onClick={() => setActiveTab("department-seed")}
+                    >
+                      Open Dept Coverage &amp; Seed
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              )}
+
               {openIssuesCount > 0 && (
                 <Alert className="border-amber-200 bg-amber-50">
                   <AlertTriangle className="h-4 w-4 text-amber-600" />
                   <AlertDescription className="flex items-center justify-between text-amber-800">
                     <span>
-                      There {openIssuesCount === 1 ? "is 1 open issue" : `are ${openIssuesCount} open issues`} awaiting review.
+                      There {openIssuesCount === 1 ? "is 1 system or escalated issue" : `are ${openIssuesCount} system/escalated issues`} awaiting System Admin review.
                     </span>
                     <Button variant="outline" size="sm" onClick={() => setActiveTab("issues")}>
-                      View Issues
+                      View System Queue
                     </Button>
                   </AlertDescription>
                 </Alert>
@@ -476,10 +608,22 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
           )}
 
           {activeTab === "analytics" && <AnalyticsDashboard />}
+          {activeTab === "work-orders" && (
+            <WorkOrdersPanel mode="admin" teamMembers={users} onChanged={loadDashboardData} />
+          )}
+          {activeTab === "safety" && <SafetyChecklistsPanel mode="admin" onChanged={loadDashboardData} />}
+          {activeTab === "claims" && <ExpenseClaimsPanel mode="admin" onChanged={loadDashboardData} />}
+          {activeTab === "it-requests" && <ITRequestsPanel mode="admin" onChanged={loadDashboardData} />}
+          {activeTab === "audit" && <AuditExceptionsPanel mode="admin" onChanged={loadDashboardData} />}
+          {activeTab === "requisitions" && <OfficeRequisitionsPanel mode="admin" onChanged={loadDashboardData} />}
+          {activeTab === "roster" && (
+            <ShiftRosterPanel mode="admin" teamMembers={users} onChanged={loadDashboardData} />
+          )}
           {activeTab === "users" && <UsersList />}
           {activeTab === "add-user" && <AddUserForm />}
+          {activeTab === "department-seed" && <DepartmentSeederPanel onSeeded={loadDashboardData} />}
           {activeTab === "bulletins" && <ManageBulletins />}
-          {activeTab === "issues" && <IssuesList />}
+          {activeTab === "issues" && <IssuesList mode="admin" onChanged={loadDashboardData} />}
           {activeTab === "profile" && (
             <div className="space-y-6">
               <TimeTracking employeeRole="admin" onAttendanceChange={loadDashboardData} />

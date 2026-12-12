@@ -168,6 +168,8 @@ export interface LeaveApplication {
   updatedAt?: string
 }
 
+export type IssueRoutingTarget = "department" | "hse" | "admin"
+
 export interface IssueRecord {
   id: string
   reporterId: string
@@ -179,8 +181,36 @@ export interface IssueRecord {
   status: "pending" | "in-progress" | "solved" | "closed"
   priority: "low" | "medium" | "high"
   notes: string
+  routingTarget: IssueRoutingTarget
+  escalated?: boolean
+  escalatedBy?: string | null
+  escalatedAt?: string | null
+  escalationReason?: string | null
+  resolvedBy?: string | null
   createdAt?: string
   updatedAt?: string
+}
+
+export function inferIssueRoutingTarget(issueType: string, department?: string): IssueRoutingTarget {
+  const type = (issueType || "").trim().toLowerCase()
+  if (type.includes("safety") || type.includes("hazard") || type.includes("ppe") || type.includes("incident")) {
+    return "hse"
+  }
+  if (
+    type.includes("blockchain") ||
+    type.includes("check-in") ||
+    type.includes("location verification") ||
+    type.includes("system access") ||
+    type.includes("network") ||
+    type.includes("technical bug") ||
+    type.includes("system error")
+  ) {
+    return "admin"
+  }
+  if ((department || "").toLowerCase().includes("information technology") && type.includes("system")) {
+    return "admin"
+  }
+  return "department"
 }
 
 export interface BulletinRecord {
@@ -215,6 +245,191 @@ export interface AuditLogRecord {
   userName: string
   userRole: string
   createdAt: string
+}
+
+export type WorkOrderPriority = "low" | "medium" | "high" | "critical"
+export type WorkOrderStatus = "assigned" | "en_route" | "in_progress" | "completed" | "cancelled"
+
+export interface WorkOrderRecord {
+  id: string
+  ticketNumber: string
+  title: string
+  description: string
+  category: string
+  priority: WorkOrderPriority
+  status: WorkOrderStatus
+  department: string
+  location: string
+  latitude?: number | null
+  longitude?: number | null
+  assignedToId: string
+  assignedToName: string
+  assignedToEmail: string
+  assignedById: string
+  assignedByName: string
+  linkedAttendanceId?: string | null
+  completionNotes?: string | null
+  completionLatitude?: number | null
+  completionLongitude?: number | null
+  startedAt?: string | null
+  completedAt?: string | null
+  dueDate?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type ExpenseClaimStatus = "pending" | "approved" | "rejected" | "paid"
+
+export interface ExpenseClaimRecord {
+  id: string
+  claimNumber: string
+  userId: string
+  userName: string
+  userEmail: string
+  department: string
+  category: string
+  amount: number
+  currency: "GHS"
+  expenseDate: string
+  description: string
+  receiptReference?: string | null
+  linkedAttendanceId?: string | null
+  linkedAttendanceLabel?: string | null
+  linkedWorkOrderId?: string | null
+  status: ExpenseClaimStatus
+  reviewedBy?: string | null
+  reviewComment?: string | null
+  reviewedAt?: string | null
+  paymentReference?: string | null
+  paidAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type SafetyChecklistStatus = "submitted" | "cleared" | "action_required" | "closed"
+
+export interface SafetyChecklistRecord {
+  id: string
+  checklistNumber: string
+  userId: string
+  userName: string
+  userEmail: string
+  department: string
+  shiftDate: string
+  workLocation: string
+  linkedAttendanceId?: string | null
+  linkedWorkOrderId?: string | null
+  ppeItems: string[]
+  allPpeVerified: boolean
+  hazardAssessment: string
+  incidentFlag: boolean
+  incidentSummary?: string | null
+  status: SafetyChecklistStatus
+  hseReviewerName?: string | null
+  hseFollowUpNotes?: string | null
+  reviewedAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type ITRequestType = "equipment" | "software" | "system_access" | "repair"
+export type ITRequestPriority = "low" | "medium" | "high" | "urgent"
+export type ITRequestStatus = "pending" | "approved" | "in_progress" | "fulfilled" | "rejected"
+
+export interface ITRequestRecord {
+  id: string
+  requestNumber: string
+  userId: string
+  userName: string
+  userEmail: string
+  department: string
+  requestType: ITRequestType
+  itemName: string
+  assetTag?: string | null
+  priority: ITRequestPriority
+  justification: string
+  status: ITRequestStatus
+  assignedToName?: string | null
+  resolutionNotes?: string | null
+  reviewedBy?: string | null
+  fulfilledAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type AuditExceptionSeverity = "low" | "medium" | "high" | "critical"
+export type AuditExceptionStatus = "open" | "remediation_submitted" | "signed_off" | "closed"
+
+export interface AuditExceptionRecord {
+  id: string
+  reportNumber: string
+  title: string
+  category: string
+  severity: AuditExceptionSeverity
+  targetDepartment: string
+  referenceType?: string | null
+  referenceId?: string | null
+  findingSummary: string
+  recommendation: string
+  dueDate?: string | null
+  status: AuditExceptionStatus
+  raisedById: string
+  raisedByName: string
+  remediationResponse?: string | null
+  remediationBy?: string | null
+  remediationAt?: string | null
+  complianceSignOffBy?: string | null
+  complianceSignOffNotes?: string | null
+  signedOffAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type OfficeRequisitionPriority = "low" | "medium" | "high" | "urgent"
+export type OfficeRequisitionStatus = "pending" | "approved" | "fulfilled" | "rejected"
+
+export interface OfficeRequisitionRecord {
+  id: string
+  reqNumber: string
+  requesterId: string
+  requesterName: string
+  requesterEmail: string
+  department: string
+  targetUnit: string
+  category: string
+  title: string
+  description: string
+  quantity: number
+  estimatedCostGhs?: number | null
+  priority: OfficeRequisitionPriority
+  neededByDate?: string | null
+  status: OfficeRequisitionStatus
+  approverName?: string | null
+  approverComment?: string | null
+  approvedAt?: string | null
+  fulfilledAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type ShiftRosterType = "day_office" | "field_duty" | "standby_callout" | "night_shift" | "off_duty"
+
+export interface ShiftRosterRecord {
+  id: string
+  department: string
+  employeeId: string
+  employeeName: string
+  employeeEmail: string
+  shiftDate: string
+  shiftType: ShiftRosterType
+  startTime: string
+  endTime: string
+  location: string
+  notes?: string | null
+  publishedById: string
+  publishedByName: string
+  createdAt: string
+  updatedAt: string
 }
 
 // --- Helpers ---
@@ -530,7 +745,7 @@ export async function getUsers(currentUser?: AppUser | null): Promise<AppUser[]>
   try {
     const isPrivileged = currentUser ? ["admin", "hr", "supervisor"].includes(currentUser.role) : false
     const q = isPrivileged
-      ? query(collection(getFirebaseDb(), path), orderBy("createdAt", "desc"), limit(100))
+      ? query(collection(getFirebaseDb(), path), orderBy("createdAt", "desc"), limit(250))
       : query(collection(getFirebaseDb(), path), where("uid", "==", uid), limit(1))
     const snap = await getDocs(q)
     return snap.docs.map((d) => normalizeUserDoc(d.id, d.data()))
@@ -1325,12 +1540,20 @@ export async function updateLeaveApplication(
 // --- Issues ---
 
 function normalizeIssueDoc(id: string, data: Record<string, any>): IssueRecord {
+  const issueType = String(data.issueType || data.title || "General")
+  const department = String(data.department || data.reporter?.department || "General")
+  const rawRouting = String(data.routingTarget || "").toLowerCase()
+  const routingTarget: IssueRoutingTarget =
+    rawRouting === "department" || rawRouting === "hse" || rawRouting === "admin"
+      ? rawRouting
+      : inferIssueRoutingTarget(issueType, department)
+
   return {
     id,
     reporterId: String(data.reporterId || ""),
     reporterName: String(data.reporterName || data.reporter?.name || "Employee"),
-    department: String(data.department || data.reporter?.department || "General"),
-    issueType: String(data.issueType || data.title || "General"),
+    department,
+    issueType,
     title: String(data.title || data.issueType || "Issue"),
     description: String(data.description || ""),
     status: (["pending", "in-progress", "solved", "closed"].includes(String(data.status).toLowerCase())
@@ -1340,6 +1563,12 @@ function normalizeIssueDoc(id: string, data: Record<string, any>): IssueRecord {
       ? String(data.priority).toLowerCase()
       : "medium") as IssueRecord["priority"],
     notes: String(data.notes || ""),
+    routingTarget,
+    escalated: Boolean(data.escalated),
+    escalatedBy: data.escalatedBy ? String(data.escalatedBy) : null,
+    escalatedAt: data.escalatedAt ? String(data.escalatedAt) : null,
+    escalationReason: data.escalationReason ? String(data.escalationReason) : null,
+    resolvedBy: data.resolvedBy ? String(data.resolvedBy) : null,
     createdAt: toIsoString(data.createdAt),
     updatedAt: toIsoString(data.updatedAt),
   }
@@ -1357,7 +1586,7 @@ export async function getIssues(options?: { allUsers?: boolean }): Promise<{ iss
   const path = "issues"
   try {
     const q = options?.allUsers
-      ? query(collection(getFirebaseDb(), path), limit(100))
+      ? query(collection(getFirebaseDb(), path), limit(150))
       : query(collection(getFirebaseDb(), path), where("reporterId", "==", uid), limit(100))
     const snap = await getDocs(q)
     const issues = snap.docs
@@ -1376,6 +1605,7 @@ export async function createIssue(issueData: {
   priority?: "low" | "medium" | "high"
   reporterName?: string
   department?: string
+  routingTarget?: IssueRoutingTarget
 }): Promise<{ issue: IssueRecord }> {
   if (isExpressMode()) {
     const res = await expressFetch<{ issue: any }>("issues", {
@@ -1390,16 +1620,22 @@ export async function createIssue(issueData: {
 
   const issueId = makeSafeId("iss")
   const path = `issues/${issueId}`
+  const dept = (issueData.department || "General").slice(0, 80)
+  const issueType = issueData.issueType.trim().slice(0, 80)
+  const routingTarget = issueData.routingTarget || inferIssueRoutingTarget(issueType, dept)
+
   const payload = {
     reporterId: uid,
     reporterName: (issueData.reporterName || getFirebaseAuth().currentUser?.displayName || "Employee").slice(0, 120),
-    department: (issueData.department || "General").slice(0, 80),
-    issueType: issueData.issueType.trim().slice(0, 80),
+    department: dept,
+    issueType,
     title: (issueData.title || issueData.issueType).trim().slice(0, 150),
     description: issueData.description.trim().slice(0, 2000),
     status: "pending",
     priority: issueData.priority || "medium",
     notes: "",
+    routingTarget,
+    escalated: false,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   }
@@ -1415,7 +1651,16 @@ export async function createIssue(issueData: {
 
 export async function updateIssue(
   id: string,
-  updates: { status?: IssueRecord["status"]; notes?: string; priority?: IssueRecord["priority"] },
+  updates: {
+    status?: IssueRecord["status"]
+    notes?: string
+    priority?: IssueRecord["priority"]
+    escalated?: boolean
+    escalatedBy?: string | null
+    escalatedAt?: string | null
+    escalationReason?: string | null
+    resolvedBy?: string | null
+  },
 ): Promise<{ issue: IssueRecord }> {
   if (isExpressMode()) {
     const res = await expressFetch<{ issue: any }>(`issues/${encodeURIComponent(id)}`, {
@@ -1430,6 +1675,19 @@ export async function updateIssue(
   if (updates.status) payload.status = updates.status
   if (updates.notes !== undefined) payload.notes = updates.notes.slice(0, 1000)
   if (updates.priority) payload.priority = updates.priority
+  if (updates.escalated !== undefined) payload.escalated = updates.escalated
+  if (updates.escalatedBy !== undefined) {
+    payload.escalatedBy = updates.escalatedBy ? updates.escalatedBy.slice(0, 120) : null
+  }
+  if (updates.escalatedAt !== undefined) {
+    payload.escalatedAt = updates.escalatedAt ? updates.escalatedAt.slice(0, 64) : null
+  }
+  if (updates.escalationReason !== undefined) {
+    payload.escalationReason = updates.escalationReason ? updates.escalationReason.slice(0, 500) : null
+  }
+  if (updates.resolvedBy !== undefined) {
+    payload.resolvedBy = updates.resolvedBy ? updates.resolvedBy.slice(0, 120) : null
+  }
 
   try {
     const ref = doc(getFirebaseDb(), "issues", id)
@@ -1660,6 +1918,1083 @@ export async function savePayroll(payrollData: {
     return { id: payrollId, ...payload, createdAt: nowIso, updatedAt: nowIso }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+// --- Work Orders & Dispatch Job Tickets ---
+
+function normalizeWorkOrderDoc(id: string, data: Record<string, any>): WorkOrderRecord {
+  return {
+    id,
+    ticketNumber: String(data.ticketNumber || id.toUpperCase()),
+    title: String(data.title || "Field Work Order"),
+    description: String(data.description || ""),
+    category: String(data.category || "Fault Restoration"),
+    priority:
+      data.priority === "low" || data.priority === "medium" || data.priority === "high" || data.priority === "critical"
+        ? data.priority
+        : "medium",
+    status:
+      data.status === "assigned" ||
+      data.status === "en_route" ||
+      data.status === "in_progress" ||
+      data.status === "completed" ||
+      data.status === "cancelled"
+        ? data.status
+        : "assigned",
+    department: normalizeDepartmentName(data.department) || String(data.department || "Engineering"),
+    location: String(data.location || ""),
+    latitude: typeof data.latitude === "number" ? data.latitude : null,
+    longitude: typeof data.longitude === "number" ? data.longitude : null,
+    assignedToId: String(data.assignedToId || ""),
+    assignedToName: String(data.assignedToName || "Field Officer"),
+    assignedToEmail: String(data.assignedToEmail || ""),
+    assignedById: String(data.assignedById || ""),
+    assignedByName: String(data.assignedByName || "Department Head"),
+    linkedAttendanceId: data.linkedAttendanceId ? String(data.linkedAttendanceId) : null,
+    completionNotes: data.completionNotes ? String(data.completionNotes) : null,
+    completionLatitude: typeof data.completionLatitude === "number" ? data.completionLatitude : null,
+    completionLongitude: typeof data.completionLongitude === "number" ? data.completionLongitude : null,
+    startedAt: data.startedAt ? toIsoString(data.startedAt) : null,
+    completedAt: data.completedAt ? toIsoString(data.completedAt) : null,
+    dueDate: data.dueDate ? String(data.dueDate).slice(0, 10) : null,
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  }
+}
+
+function generateTicketCode(prefix: string): string {
+  const now = new Date()
+  const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}`
+  const rand = Math.floor(1000 + Math.random() * 9000)
+  return `${prefix}-${ym}-${rand}`
+}
+
+export async function getWorkOrders(options?: {
+  allUsers?: boolean
+  assignedToId?: string
+}): Promise<WorkOrderRecord[]> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) return []
+
+  const path = "workOrders"
+  try {
+    const q = options?.allUsers
+      ? query(collection(getFirebaseDb(), path), limit(150))
+      : query(collection(getFirebaseDb(), path), where("assignedToId", "==", options?.assignedToId || uid), limit(100))
+    const snap = await getDocs(q)
+    return snap.docs
+      .map((d) => normalizeWorkOrderDoc(d.id, d.data()))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path)
+  }
+}
+
+export async function createWorkOrder(input: {
+  title: string
+  description: string
+  category: string
+  priority: WorkOrderPriority
+  department: string
+  location: string
+  latitude?: number | null
+  longitude?: number | null
+  assignedToId: string
+  assignedToName: string
+  assignedToEmail: string
+  assignedByName: string
+  dueDate?: string | null
+}): Promise<WorkOrderRecord> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) throw new Error("You must be signed in to create a work order.")
+
+  const orderId = makeSafeId("wo")
+  const path = `workOrders/${orderId}`
+  const nowIso = new Date().toISOString()
+  const coordPair = normalizeCoordinatePair(input.latitude, input.longitude)
+  const cleanDue = input.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(input.dueDate) ? input.dueDate : null
+
+  const payload = {
+    ticketNumber: generateTicketCode("WO"),
+    title: input.title.trim().slice(0, 150),
+    description: input.description.trim().slice(0, 1500),
+    category: input.category.trim().slice(0, 60) || "Fault Restoration",
+    priority: input.priority,
+    status: "assigned" as WorkOrderStatus,
+    department: (normalizeDepartmentName(input.department) || input.department || "Engineering").slice(0, 80),
+    location: input.location.trim().slice(0, 160),
+    latitude: coordPair.lat,
+    longitude: coordPair.lng,
+    assignedToId: input.assignedToId,
+    assignedToName: input.assignedToName.trim().slice(0, 120),
+    assignedToEmail: input.assignedToEmail.trim().slice(0, 200),
+    assignedById: uid,
+    assignedByName: (input.assignedByName || "Department Head").trim().slice(0, 120),
+    linkedAttendanceId: null,
+    completionNotes: null,
+    completionLatitude: null,
+    completionLongitude: null,
+    startedAt: null,
+    completedAt: null,
+    dueDate: cleanDue,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    await setDoc(doc(getFirebaseDb(), "workOrders", orderId), payload)
+    return normalizeWorkOrderDoc(orderId, { ...payload, createdAt: nowIso, updatedAt: nowIso })
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+export async function updateWorkOrder(
+  orderId: string,
+  updates: {
+    title?: string
+    description?: string
+    category?: string
+    priority?: WorkOrderPriority
+    status?: WorkOrderStatus
+    location?: string
+    latitude?: number | null
+    longitude?: number | null
+    assignedToId?: string
+    assignedToName?: string
+    assignedToEmail?: string
+    dueDate?: string | null
+    linkedAttendanceId?: string | null
+    completionNotes?: string | null
+    completionLatitude?: number | null
+    completionLongitude?: number | null
+    startedAt?: string | null
+    completedAt?: string | null
+  },
+): Promise<WorkOrderRecord> {
+  const path = `workOrders/${orderId}`
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() }
+
+  if (updates.title !== undefined) payload.title = updates.title.trim().slice(0, 150)
+  if (updates.description !== undefined) payload.description = updates.description.trim().slice(0, 1500)
+  if (updates.category !== undefined) payload.category = updates.category.trim().slice(0, 60)
+  if (updates.priority !== undefined) payload.priority = updates.priority
+  if (updates.status !== undefined) payload.status = updates.status
+  if (updates.location !== undefined) payload.location = updates.location.trim().slice(0, 160)
+  if (updates.latitude !== undefined || updates.longitude !== undefined) {
+    const pair = normalizeCoordinatePair(updates.latitude, updates.longitude)
+    payload.latitude = pair.lat
+    payload.longitude = pair.lng
+  }
+  if (updates.assignedToId !== undefined) payload.assignedToId = updates.assignedToId
+  if (updates.assignedToName !== undefined) payload.assignedToName = updates.assignedToName.trim().slice(0, 120)
+  if (updates.assignedToEmail !== undefined) payload.assignedToEmail = updates.assignedToEmail.trim().slice(0, 200)
+  if (updates.dueDate !== undefined) {
+    payload.dueDate = updates.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(updates.dueDate) ? updates.dueDate : null
+  }
+  if (updates.linkedAttendanceId !== undefined) {
+    payload.linkedAttendanceId = updates.linkedAttendanceId || null
+  }
+  if (updates.completionNotes !== undefined) {
+    const trimmed = updates.completionNotes?.trim() || ""
+    payload.completionNotes = trimmed ? trimmed.slice(0, 1000) : null
+  }
+  if (updates.completionLatitude !== undefined || updates.completionLongitude !== undefined) {
+    const pair = normalizeCoordinatePair(updates.completionLatitude, updates.completionLongitude)
+    payload.completionLatitude = pair.lat
+    payload.completionLongitude = pair.lng
+  }
+  if (updates.startedAt !== undefined) payload.startedAt = normalizeIsoTimestamp(updates.startedAt)
+  if (updates.completedAt !== undefined) payload.completedAt = normalizeIsoTimestamp(updates.completedAt)
+
+  try {
+    const ref = doc(getFirebaseDb(), "workOrders", orderId)
+    await updateDoc(ref, payload)
+    const snap = await getDoc(ref)
+    return normalizeWorkOrderDoc(orderId, snap.data() || payload)
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path)
+  }
+}
+
+// --- Field Allowance & Expense Claims (Finance) ---
+
+function normalizeExpenseClaimDoc(id: string, data: Record<string, any>): ExpenseClaimRecord {
+  return {
+    id,
+    claimNumber: String(data.claimNumber || id.toUpperCase()),
+    userId: String(data.userId || ""),
+    userName: String(data.userName || "Staff Member"),
+    userEmail: String(data.userEmail || ""),
+    department: normalizeDepartmentName(data.department) || String(data.department || "General"),
+    category: String(data.category || "Field Transport / Fuel"),
+    amount: Math.round((Number(data.amount) || 0) * 100) / 100,
+    currency: "GHS",
+    expenseDate: String(data.expenseDate || new Date().toISOString().split("T")[0]).slice(0, 10),
+    description: String(data.description || ""),
+    receiptReference: data.receiptReference ? String(data.receiptReference) : null,
+    linkedAttendanceId: data.linkedAttendanceId ? String(data.linkedAttendanceId) : null,
+    linkedAttendanceLabel: data.linkedAttendanceLabel ? String(data.linkedAttendanceLabel) : null,
+    linkedWorkOrderId: data.linkedWorkOrderId ? String(data.linkedWorkOrderId) : null,
+    status:
+      data.status === "pending" || data.status === "approved" || data.status === "rejected" || data.status === "paid"
+        ? data.status
+        : "pending",
+    reviewedBy: data.reviewedBy ? String(data.reviewedBy) : null,
+    reviewComment: data.reviewComment ? String(data.reviewComment) : null,
+    reviewedAt: data.reviewedAt ? toIsoString(data.reviewedAt) : null,
+    paymentReference: data.paymentReference ? String(data.paymentReference) : null,
+    paidAt: data.paidAt ? toIsoString(data.paidAt) : null,
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  }
+}
+
+export async function getExpenseClaims(options?: {
+  allUsers?: boolean
+  userId?: string
+}): Promise<ExpenseClaimRecord[]> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) return []
+
+  const path = "expenseClaims"
+  try {
+    const q = options?.allUsers
+      ? query(collection(getFirebaseDb(), path), limit(150))
+      : query(collection(getFirebaseDb(), path), where("userId", "==", options?.userId || uid), limit(100))
+    const snap = await getDocs(q)
+    return snap.docs
+      .map((d) => normalizeExpenseClaimDoc(d.id, d.data()))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path)
+  }
+}
+
+export async function createExpenseClaim(input: {
+  userName: string
+  userEmail: string
+  department: string
+  category: string
+  amount: number
+  expenseDate: string
+  description: string
+  receiptReference?: string | null
+  linkedAttendanceId?: string | null
+  linkedAttendanceLabel?: string | null
+  linkedWorkOrderId?: string | null
+}): Promise<ExpenseClaimRecord> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) throw new Error("You must be signed in to submit an expense claim.")
+
+  const amount = Math.round(Number(input.amount) * 100) / 100
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) {
+    throw new Error("Claim amount must be greater than GHS 0 and at most GHS 1,000,000.")
+  }
+
+  const claimId = makeSafeId("clm")
+  const path = `expenseClaims/${claimId}`
+  const nowIso = new Date().toISOString()
+  const cleanDate =
+    input.expenseDate && /^\d{4}-\d{2}-\d{2}$/.test(input.expenseDate)
+      ? input.expenseDate
+      : nowIso.split("T")[0]
+
+  const payload = {
+    claimNumber: generateTicketCode("CLM"),
+    userId: uid,
+    userName: (input.userName || "Staff Member").trim().slice(0, 120),
+    userEmail: (input.userEmail || "").trim().slice(0, 200),
+    department: (normalizeDepartmentName(input.department) || input.department || "General").slice(0, 80),
+    category: input.category.trim().slice(0, 60) || "Field Transport / Fuel",
+    amount,
+    currency: "GHS" as const,
+    expenseDate: cleanDate,
+    description: input.description.trim().slice(0, 600),
+    receiptReference: input.receiptReference?.trim() ? input.receiptReference.trim().slice(0, 120) : null,
+    linkedAttendanceId: input.linkedAttendanceId || null,
+    linkedAttendanceLabel: input.linkedAttendanceLabel?.trim()
+      ? input.linkedAttendanceLabel.trim().slice(0, 140)
+      : null,
+    linkedWorkOrderId: input.linkedWorkOrderId || null,
+    status: "pending" as ExpenseClaimStatus,
+    reviewedBy: null,
+    reviewComment: null,
+    reviewedAt: null,
+    paymentReference: null,
+    paidAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    await setDoc(doc(getFirebaseDb(), "expenseClaims", claimId), payload)
+    return normalizeExpenseClaimDoc(claimId, { ...payload, createdAt: nowIso, updatedAt: nowIso })
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+export async function reviewExpenseClaim(
+  claimId: string,
+  decision: "approved" | "rejected" | "paid",
+  options: {
+    reviewerName: string
+    reviewComment?: string | null
+    paymentReference?: string | null
+  },
+): Promise<ExpenseClaimRecord> {
+  const path = `expenseClaims/${claimId}`
+  const nowIso = new Date().toISOString()
+  const updates: Record<string, unknown> = {
+    status: decision,
+    updatedAt: serverTimestamp(),
+  }
+
+  if (decision === "approved" || decision === "rejected") {
+    updates.reviewedBy = (options.reviewerName || "Finance Head").trim().slice(0, 120)
+    updates.reviewComment = options.reviewComment?.trim() ? options.reviewComment.trim().slice(0, 400) : null
+    updates.reviewedAt = nowIso
+  } else if (decision === "paid") {
+    updates.paymentReference = options.paymentReference?.trim()
+      ? options.paymentReference.trim().slice(0, 120)
+      : `ECG-FIN-${Date.now().toString().slice(-6)}`
+    updates.paidAt = nowIso
+    if (options.reviewComment?.trim()) {
+      updates.reviewComment = options.reviewComment.trim().slice(0, 400)
+    }
+  }
+
+  try {
+    const ref = doc(getFirebaseDb(), "expenseClaims", claimId)
+    await updateDoc(ref, updates)
+    const snap = await getDoc(ref)
+    return normalizeExpenseClaimDoc(claimId, snap.data() || updates)
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path)
+  }
+}
+
+export async function deleteExpenseClaim(claimId: string): Promise<void> {
+  const path = `expenseClaims/${claimId}`
+  try {
+    await deleteDoc(doc(getFirebaseDb(), "expenseClaims", claimId))
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path)
+  }
+}
+
+// --- HSE Pre-Shift Safety & PPE Checklists ---
+
+function normalizeSafetyChecklistDoc(id: string, data: Record<string, any>): SafetyChecklistRecord {
+  const rawStatus = String(data.status || "submitted")
+  const status: SafetyChecklistStatus =
+    rawStatus === "cleared" || rawStatus === "action_required" || rawStatus === "closed" ? rawStatus : "submitted"
+  return {
+    id,
+    checklistNumber: String(data.checklistNumber || id.toUpperCase()),
+    userId: String(data.userId || ""),
+    userName: String(data.userName || "Staff Member"),
+    userEmail: String(data.userEmail || ""),
+    department: normalizeDepartmentName(data.department) || String(data.department || "General"),
+    shiftDate: String(data.shiftDate || new Date().toISOString().split("T")[0]).slice(0, 10),
+    workLocation: String(data.workLocation || ""),
+    linkedAttendanceId: data.linkedAttendanceId ? String(data.linkedAttendanceId) : null,
+    linkedWorkOrderId: data.linkedWorkOrderId ? String(data.linkedWorkOrderId) : null,
+    ppeItems: Array.isArray(data.ppeItems) ? data.ppeItems.map((x) => String(x)).slice(0, 12) : [],
+    allPpeVerified: Boolean(data.allPpeVerified),
+    hazardAssessment: String(data.hazardAssessment || ""),
+    incidentFlag: Boolean(data.incidentFlag),
+    incidentSummary: data.incidentSummary ? String(data.incidentSummary) : null,
+    status,
+    hseReviewerName: data.hseReviewerName ? String(data.hseReviewerName) : null,
+    hseFollowUpNotes: data.hseFollowUpNotes ? String(data.hseFollowUpNotes) : null,
+    reviewedAt: data.reviewedAt ? toIsoString(data.reviewedAt) : null,
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  }
+}
+
+export async function getSafetyChecklists(options?: {
+  allUsers?: boolean
+  userId?: string
+}): Promise<SafetyChecklistRecord[]> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) return []
+
+  const path = "safetyChecklists"
+  try {
+    const q = options?.allUsers
+      ? query(collection(getFirebaseDb(), path), limit(150))
+      : query(collection(getFirebaseDb(), path), where("userId", "==", options?.userId || uid), limit(100))
+    const snap = await getDocs(q)
+    return snap.docs
+      .map((d) => normalizeSafetyChecklistDoc(d.id, d.data()))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path)
+  }
+}
+
+export async function createSafetyChecklist(input: {
+  userName: string
+  userEmail: string
+  department: string
+  shiftDate: string
+  workLocation: string
+  linkedAttendanceId?: string | null
+  linkedWorkOrderId?: string | null
+  ppeItems: string[]
+  allPpeVerified: boolean
+  hazardAssessment: string
+  incidentFlag: boolean
+  incidentSummary?: string | null
+}): Promise<SafetyChecklistRecord> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) throw new Error("You must be signed in to submit a safety checklist.")
+
+  const checklistId = makeSafeId("hse")
+  const path = `safetyChecklists/${checklistId}`
+  const nowIso = new Date().toISOString()
+  const cleanDate =
+    input.shiftDate && /^\d{4}-\d{2}-\d{2}$/.test(input.shiftDate) ? input.shiftDate : nowIso.split("T")[0]
+  const cleanPpe = input.ppeItems.map((item) => item.trim().slice(0, 60)).filter(Boolean).slice(0, 12)
+  const initialStatus: SafetyChecklistStatus =
+    input.incidentFlag || !input.allPpeVerified ? "action_required" : "submitted"
+
+  const payload = {
+    checklistNumber: generateTicketCode("HSE"),
+    userId: uid,
+    userName: (input.userName || "Staff Member").trim().slice(0, 120),
+    userEmail: (input.userEmail || "").trim().slice(0, 200),
+    department: (normalizeDepartmentName(input.department) || input.department || "General").slice(0, 80),
+    shiftDate: cleanDate,
+    workLocation: input.workLocation.trim().slice(0, 160),
+    linkedAttendanceId: input.linkedAttendanceId || null,
+    linkedWorkOrderId: input.linkedWorkOrderId || null,
+    ppeItems: cleanPpe,
+    allPpeVerified: Boolean(input.allPpeVerified),
+    hazardAssessment: input.hazardAssessment.trim().slice(0, 600),
+    incidentFlag: Boolean(input.incidentFlag),
+    incidentSummary: input.incidentSummary?.trim() ? input.incidentSummary.trim().slice(0, 800) : null,
+    status: initialStatus,
+    hseReviewerName: null,
+    hseFollowUpNotes: null,
+    reviewedAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    await setDoc(doc(getFirebaseDb(), "safetyChecklists", checklistId), payload)
+    return normalizeSafetyChecklistDoc(checklistId, { ...payload, createdAt: nowIso, updatedAt: nowIso })
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+export async function reviewSafetyChecklist(
+  checklistId: string,
+  decision: "cleared" | "action_required" | "closed",
+  options: {
+    reviewerName: string
+    followUpNotes?: string | null
+  },
+): Promise<SafetyChecklistRecord> {
+  const path = `safetyChecklists/${checklistId}`
+  const nowIso = new Date().toISOString()
+  const updates = {
+    status: decision,
+    hseReviewerName: (options.reviewerName || "HSE Head").trim().slice(0, 120),
+    hseFollowUpNotes: options.followUpNotes?.trim() ? options.followUpNotes.trim().slice(0, 1000) : null,
+    reviewedAt: nowIso,
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    const ref = doc(getFirebaseDb(), "safetyChecklists", checklistId)
+    await updateDoc(ref, updates)
+    const snap = await getDoc(ref)
+    return normalizeSafetyChecklistDoc(checklistId, snap.data() || updates)
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path)
+  }
+}
+
+// --- IT Equipment / Asset & Access Requests ---
+
+function normalizeITRequestDoc(id: string, data: Record<string, any>): ITRequestRecord {
+  const rawType = String(data.requestType || "equipment")
+  const requestType: ITRequestType =
+    rawType === "software" || rawType === "system_access" || rawType === "repair" ? rawType : "equipment"
+  const rawPriority = String(data.priority || "medium")
+  const priority: ITRequestPriority =
+    rawPriority === "low" || rawPriority === "high" || rawPriority === "urgent" ? rawPriority : "medium"
+  const rawStatus = String(data.status || "pending")
+  const status: ITRequestStatus =
+    rawStatus === "approved" || rawStatus === "in_progress" || rawStatus === "fulfilled" || rawStatus === "rejected"
+      ? rawStatus
+      : "pending"
+
+  return {
+    id,
+    requestNumber: String(data.requestNumber || id.toUpperCase()),
+    userId: String(data.userId || ""),
+    userName: String(data.userName || "Staff Member"),
+    userEmail: String(data.userEmail || ""),
+    department: normalizeDepartmentName(data.department) || String(data.department || "General"),
+    requestType,
+    itemName: String(data.itemName || ""),
+    assetTag: data.assetTag ? String(data.assetTag) : null,
+    priority,
+    justification: String(data.justification || ""),
+    status,
+    assignedToName: data.assignedToName ? String(data.assignedToName) : null,
+    resolutionNotes: data.resolutionNotes ? String(data.resolutionNotes) : null,
+    reviewedBy: data.reviewedBy ? String(data.reviewedBy) : null,
+    fulfilledAt: data.fulfilledAt ? toIsoString(data.fulfilledAt) : null,
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  }
+}
+
+export async function getITRequests(options?: {
+  allUsers?: boolean
+  userId?: string
+}): Promise<ITRequestRecord[]> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) return []
+
+  const path = "itRequests"
+  try {
+    const q = options?.allUsers
+      ? query(collection(getFirebaseDb(), path), limit(150))
+      : query(collection(getFirebaseDb(), path), where("userId", "==", options?.userId || uid), limit(100))
+    const snap = await getDocs(q)
+    return snap.docs
+      .map((d) => normalizeITRequestDoc(d.id, d.data()))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path)
+  }
+}
+
+export async function createITRequest(input: {
+  userName: string
+  userEmail: string
+  department: string
+  requestType: ITRequestType
+  itemName: string
+  priority: ITRequestPriority
+  justification: string
+}): Promise<ITRequestRecord> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) throw new Error("You must be signed in to submit an IT request.")
+
+  const requestId = makeSafeId("itr")
+  const path = `itRequests/${requestId}`
+  const nowIso = new Date().toISOString()
+
+  const payload = {
+    requestNumber: generateTicketCode("ITR"),
+    userId: uid,
+    userName: (input.userName || "Staff Member").trim().slice(0, 120),
+    userEmail: (input.userEmail || "").trim().slice(0, 200),
+    department: (normalizeDepartmentName(input.department) || input.department || "General").slice(0, 80),
+    requestType: input.requestType,
+    itemName: input.itemName.trim().slice(0, 150),
+    assetTag: null,
+    priority: input.priority,
+    justification: input.justification.trim().slice(0, 800),
+    status: "pending" as ITRequestStatus,
+    assignedToName: null,
+    resolutionNotes: null,
+    reviewedBy: null,
+    fulfilledAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    await setDoc(doc(getFirebaseDb(), "itRequests", requestId), payload)
+    return normalizeITRequestDoc(requestId, { ...payload, createdAt: nowIso, updatedAt: nowIso })
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+export async function updateITRequest(
+  requestId: string,
+  updates: {
+    status: ITRequestStatus
+    assetTag?: string | null
+    assignedToName?: string | null
+    resolutionNotes?: string | null
+    reviewedBy?: string | null
+  },
+): Promise<ITRequestRecord> {
+  const path = `itRequests/${requestId}`
+  const nowIso = new Date().toISOString()
+  const payload: Record<string, unknown> = {
+    status: updates.status,
+    updatedAt: serverTimestamp(),
+  }
+
+  if (updates.assetTag !== undefined) {
+    payload.assetTag = updates.assetTag?.trim() ? updates.assetTag.trim().slice(0, 64) : null
+  }
+  if (updates.assignedToName !== undefined) {
+    payload.assignedToName = updates.assignedToName?.trim() ? updates.assignedToName.trim().slice(0, 120) : null
+  }
+  if (updates.resolutionNotes !== undefined) {
+    payload.resolutionNotes = updates.resolutionNotes?.trim() ? updates.resolutionNotes.trim().slice(0, 600) : null
+  }
+  if (updates.reviewedBy !== undefined) {
+    payload.reviewedBy = updates.reviewedBy?.trim() ? updates.reviewedBy.trim().slice(0, 120) : null
+  }
+  if (updates.status === "fulfilled") {
+    payload.fulfilledAt = nowIso
+  }
+
+  try {
+    const ref = doc(getFirebaseDb(), "itRequests", requestId)
+    await updateDoc(ref, payload)
+    const snap = await getDoc(ref)
+    return normalizeITRequestDoc(requestId, snap.data() || payload)
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path)
+  }
+}
+
+export async function deleteITRequest(requestId: string): Promise<void> {
+  const path = `itRequests/${requestId}`
+  try {
+    await deleteDoc(doc(getFirebaseDb(), "itRequests", requestId))
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path)
+  }
+}
+
+// --- Internal Audit Exception Reports & Compliance Sign-Off ---
+
+function normalizeAuditExceptionDoc(id: string, data: Record<string, any>): AuditExceptionRecord {
+  const rawSeverity = String(data.severity || "medium")
+  const severity: AuditExceptionSeverity =
+    rawSeverity === "low" || rawSeverity === "high" || rawSeverity === "critical" ? rawSeverity : "medium"
+  const rawStatus = String(data.status || "open")
+  const status: AuditExceptionStatus =
+    rawStatus === "remediation_submitted" || rawStatus === "signed_off" || rawStatus === "closed" ? rawStatus : "open"
+
+  return {
+    id,
+    reportNumber: String(data.reportNumber || id.toUpperCase()),
+    title: String(data.title || ""),
+    category: String(data.category || "Attendance Discrepancy"),
+    severity,
+    targetDepartment: normalizeDepartmentName(data.targetDepartment) || String(data.targetDepartment || "General"),
+    referenceType: data.referenceType ? String(data.referenceType) : null,
+    referenceId: data.referenceId ? String(data.referenceId) : null,
+    findingSummary: String(data.findingSummary || ""),
+    recommendation: String(data.recommendation || ""),
+    dueDate: data.dueDate ? String(data.dueDate).slice(0, 10) : null,
+    status,
+    raisedById: String(data.raisedById || ""),
+    raisedByName: String(data.raisedByName || "Internal Auditor"),
+    remediationResponse: data.remediationResponse ? String(data.remediationResponse) : null,
+    remediationBy: data.remediationBy ? String(data.remediationBy) : null,
+    remediationAt: data.remediationAt ? toIsoString(data.remediationAt) : null,
+    complianceSignOffBy: data.complianceSignOffBy ? String(data.complianceSignOffBy) : null,
+    complianceSignOffNotes: data.complianceSignOffNotes ? String(data.complianceSignOffNotes) : null,
+    signedOffAt: data.signedOffAt ? toIsoString(data.signedOffAt) : null,
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  }
+}
+
+export async function getAuditExceptions(): Promise<AuditExceptionRecord[]> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) return []
+
+  const path = "auditExceptions"
+  try {
+    const q = query(collection(getFirebaseDb(), path), limit(150))
+    const snap = await getDocs(q)
+    return snap.docs
+      .map((d) => normalizeAuditExceptionDoc(d.id, d.data()))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path)
+  }
+}
+
+export async function createAuditException(input: {
+  title: string
+  category: string
+  severity: AuditExceptionSeverity
+  targetDepartment: string
+  referenceType?: string | null
+  referenceId?: string | null
+  findingSummary: string
+  recommendation: string
+  dueDate?: string | null
+  raisedByName: string
+}): Promise<AuditExceptionRecord> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) throw new Error("You must be signed in to raise an audit exception.")
+
+  const exceptionId = makeSafeId("aud")
+  const path = `auditExceptions/${exceptionId}`
+  const nowIso = new Date().toISOString()
+  const cleanDue = input.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(input.dueDate) ? input.dueDate : null
+
+  const payload = {
+    reportNumber: generateTicketCode("AUD"),
+    title: input.title.trim().slice(0, 150),
+    category: input.category.trim().slice(0, 80),
+    severity: input.severity,
+    targetDepartment: (normalizeDepartmentName(input.targetDepartment) || input.targetDepartment || "General").slice(0, 80),
+    referenceType: input.referenceType?.trim() ? input.referenceType.trim().slice(0, 40) : null,
+    referenceId: input.referenceId?.trim() ? input.referenceId.trim().slice(0, 128) : null,
+    findingSummary: input.findingSummary.trim().slice(0, 1500),
+    recommendation: input.recommendation.trim().slice(0, 1000),
+    dueDate: cleanDue,
+    status: "open" as AuditExceptionStatus,
+    raisedById: uid,
+    raisedByName: (input.raisedByName || "Internal Auditor").trim().slice(0, 120),
+    remediationResponse: null,
+    remediationBy: null,
+    remediationAt: null,
+    complianceSignOffBy: null,
+    complianceSignOffNotes: null,
+    signedOffAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    await setDoc(doc(getFirebaseDb(), "auditExceptions", exceptionId), payload)
+    return normalizeAuditExceptionDoc(exceptionId, { ...payload, createdAt: nowIso, updatedAt: nowIso })
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+export async function submitAuditRemediation(
+  exceptionId: string,
+  options: {
+    remediationResponse: string
+    remediationBy: string
+  },
+): Promise<AuditExceptionRecord> {
+  const path = `auditExceptions/${exceptionId}`
+  const nowIso = new Date().toISOString()
+  const updates = {
+    status: "remediation_submitted" as AuditExceptionStatus,
+    remediationResponse: options.remediationResponse.trim().slice(0, 1200),
+    remediationBy: (options.remediationBy || "Department Head").trim().slice(0, 120),
+    remediationAt: nowIso,
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    const ref = doc(getFirebaseDb(), "auditExceptions", exceptionId)
+    await updateDoc(ref, updates)
+    const snap = await getDoc(ref)
+    return normalizeAuditExceptionDoc(exceptionId, snap.data() || updates)
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path)
+  }
+}
+
+export async function signOffAuditException(
+  exceptionId: string,
+  decision: "signed_off" | "closed" | "open",
+  options: {
+    signOffBy: string
+    signOffNotes?: string | null
+  },
+): Promise<AuditExceptionRecord> {
+  const path = `auditExceptions/${exceptionId}`
+  const nowIso = new Date().toISOString()
+  const updates = {
+    status: decision,
+    complianceSignOffBy: (options.signOffBy || "Internal Audit Head").trim().slice(0, 120),
+    complianceSignOffNotes: options.signOffNotes?.trim() ? options.signOffNotes.trim().slice(0, 600) : null,
+    signedOffAt: decision === "signed_off" || decision === "closed" ? nowIso : null,
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    const ref = doc(getFirebaseDb(), "auditExceptions", exceptionId)
+    await updateDoc(ref, updates)
+    const snap = await getDoc(ref)
+    return normalizeAuditExceptionDoc(exceptionId, snap.data() || updates)
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path)
+  }
+}
+
+// --- Office Units & HR: Departmental Requisitions ---
+
+function normalizeOfficeRequisitionDoc(id: string, data: Record<string, any>): OfficeRequisitionRecord {
+  const rawPriority = String(data.priority || "medium")
+  const priority: OfficeRequisitionPriority =
+    rawPriority === "low" || rawPriority === "high" || rawPriority === "urgent" ? rawPriority : "medium"
+  const rawStatus = String(data.status || "pending")
+  const status: OfficeRequisitionStatus =
+    rawStatus === "approved" || rawStatus === "fulfilled" || rawStatus === "rejected" ? rawStatus : "pending"
+
+  return {
+    id,
+    reqNumber: String(data.reqNumber || id.toUpperCase()),
+    requesterId: String(data.requesterId || ""),
+    requesterName: String(data.requesterName || "Staff Member"),
+    requesterEmail: String(data.requesterEmail || ""),
+    department: normalizeDepartmentName(data.department) || String(data.department || "General"),
+    targetUnit: String(data.targetUnit || "Procurement & Stores"),
+    category: String(data.category || "Office Supplies & Stationery"),
+    title: String(data.title || ""),
+    description: String(data.description || ""),
+    quantity: Math.max(1, Number(data.quantity) || 1),
+    estimatedCostGhs:
+      typeof data.estimatedCostGhs === "number" && Number.isFinite(data.estimatedCostGhs)
+        ? Math.round(data.estimatedCostGhs * 100) / 100
+        : null,
+    priority,
+    neededByDate: data.neededByDate ? String(data.neededByDate).slice(0, 10) : null,
+    status,
+    approverName: data.approverName ? String(data.approverName) : null,
+    approverComment: data.approverComment ? String(data.approverComment) : null,
+    approvedAt: data.approvedAt ? toIsoString(data.approvedAt) : null,
+    fulfilledAt: data.fulfilledAt ? toIsoString(data.fulfilledAt) : null,
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  }
+}
+
+export async function getOfficeRequisitions(options?: {
+  allUsers?: boolean
+  requesterId?: string
+}): Promise<OfficeRequisitionRecord[]> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) return []
+
+  const path = "officeRequisitions"
+  try {
+    const q = options?.allUsers
+      ? query(collection(getFirebaseDb(), path), limit(150))
+      : query(collection(getFirebaseDb(), path), where("requesterId", "==", options?.requesterId || uid), limit(100))
+    const snap = await getDocs(q)
+    return snap.docs
+      .map((d) => normalizeOfficeRequisitionDoc(d.id, d.data()))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path)
+  }
+}
+
+export async function createOfficeRequisition(input: {
+  requesterName: string
+  requesterEmail: string
+  department: string
+  targetUnit: string
+  category: string
+  title: string
+  description: string
+  quantity: number
+  estimatedCostGhs?: number | null
+  priority: OfficeRequisitionPriority
+  neededByDate?: string | null
+}): Promise<OfficeRequisitionRecord> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) throw new Error("You must be signed in to submit a requisition.")
+
+  const reqId = makeSafeId("req")
+  const path = `officeRequisitions/${reqId}`
+  const nowIso = new Date().toISOString()
+  const qty = Math.max(1, Math.min(100000, Math.round(Number(input.quantity) || 1)))
+  const cost =
+    typeof input.estimatedCostGhs === "number" && Number.isFinite(input.estimatedCostGhs) && input.estimatedCostGhs >= 0
+      ? Math.min(5000000, Math.round(input.estimatedCostGhs * 100) / 100)
+      : null
+  const cleanNeeded = input.neededByDate && /^\d{4}-\d{2}-\d{2}$/.test(input.neededByDate) ? input.neededByDate : null
+
+  const payload = {
+    reqNumber: generateTicketCode("REQ"),
+    requesterId: uid,
+    requesterName: (input.requesterName || "Staff Member").trim().slice(0, 120),
+    requesterEmail: (input.requesterEmail || "").trim().slice(0, 200),
+    department: (normalizeDepartmentName(input.department) || input.department || "General").slice(0, 80),
+    targetUnit: input.targetUnit.trim().slice(0, 80),
+    category: input.category.trim().slice(0, 80),
+    title: input.title.trim().slice(0, 150),
+    description: input.description.trim().slice(0, 1000),
+    quantity: qty,
+    estimatedCostGhs: cost,
+    priority: input.priority,
+    neededByDate: cleanNeeded,
+    status: "pending" as OfficeRequisitionStatus,
+    approverName: null,
+    approverComment: null,
+    approvedAt: null,
+    fulfilledAt: null,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    await setDoc(doc(getFirebaseDb(), "officeRequisitions", reqId), payload)
+    return normalizeOfficeRequisitionDoc(reqId, { ...payload, createdAt: nowIso, updatedAt: nowIso })
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+export async function reviewOfficeRequisition(
+  reqId: string,
+  decision: "approved" | "fulfilled" | "rejected",
+  options: {
+    approverName: string
+    approverComment?: string | null
+  },
+): Promise<OfficeRequisitionRecord> {
+  const path = `officeRequisitions/${reqId}`
+  const nowIso = new Date().toISOString()
+  const updates: Record<string, unknown> = {
+    status: decision,
+    approverName: (options.approverName || "Department Head").trim().slice(0, 120),
+    approverComment: options.approverComment?.trim() ? options.approverComment.trim().slice(0, 500) : null,
+    updatedAt: serverTimestamp(),
+  }
+
+  if (decision === "approved" || decision === "rejected") {
+    updates.approvedAt = nowIso
+  }
+  if (decision === "fulfilled") {
+    updates.fulfilledAt = nowIso
+  }
+
+  try {
+    const ref = doc(getFirebaseDb(), "officeRequisitions", reqId)
+    await updateDoc(ref, updates)
+    const snap = await getDoc(ref)
+    return normalizeOfficeRequisitionDoc(reqId, snap.data() || updates)
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path)
+  }
+}
+
+export async function deleteOfficeRequisition(reqId: string): Promise<void> {
+  const path = `officeRequisitions/${reqId}`
+  try {
+    await deleteDoc(doc(getFirebaseDb(), "officeRequisitions", reqId))
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path)
+  }
+}
+
+// --- HR & Department Heads: Shift Roster Scheduling ---
+
+function normalizeShiftRosterDoc(id: string, data: Record<string, any>): ShiftRosterRecord {
+  const rawType = String(data.shiftType || "day_office")
+  const shiftType: ShiftRosterType =
+    rawType === "field_duty" || rawType === "standby_callout" || rawType === "night_shift" || rawType === "off_duty"
+      ? rawType
+      : "day_office"
+  return {
+    id,
+    department: normalizeDepartmentName(data.department) || String(data.department || "General"),
+    employeeId: String(data.employeeId || ""),
+    employeeName: String(data.employeeName || "Employee"),
+    employeeEmail: String(data.employeeEmail || ""),
+    shiftDate: String(data.shiftDate || new Date().toISOString().split("T")[0]).slice(0, 10),
+    shiftType,
+    startTime: String(data.startTime || "08:00").slice(0, 16),
+    endTime: String(data.endTime || "17:00").slice(0, 16),
+    location: String(data.location || "ECG Accra West (Avenor)").slice(0, 120),
+    notes: data.notes ? String(data.notes) : null,
+    publishedById: String(data.publishedById || ""),
+    publishedByName: String(data.publishedByName || "Supervisor"),
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  }
+}
+
+export async function getShiftRosters(options?: {
+  allUsers?: boolean
+  employeeId?: string
+}): Promise<ShiftRosterRecord[]> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) return []
+
+  const path = "shiftRosters"
+  try {
+    const q = options?.allUsers
+      ? query(collection(getFirebaseDb(), path), limit(200))
+      : query(collection(getFirebaseDb(), path), where("employeeId", "==", options?.employeeId || uid), limit(100))
+    const snap = await getDocs(q)
+    return snap.docs
+      .map((d) => normalizeShiftRosterDoc(d.id, d.data()))
+      .sort((a, b) => a.shiftDate.localeCompare(b.shiftDate) || a.startTime.localeCompare(b.startTime))
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path)
+  }
+}
+
+export async function createShiftRoster(input: {
+  department: string
+  employeeId: string
+  employeeName: string
+  employeeEmail: string
+  shiftDate: string
+  shiftType: ShiftRosterType
+  startTime: string
+  endTime: string
+  location: string
+  notes?: string | null
+  publishedByName: string
+}): Promise<ShiftRosterRecord> {
+  const uid = getFirebaseAuth().currentUser?.uid
+  if (!uid) throw new Error("You must be signed in to publish a shift roster.")
+
+  const rosterId = makeSafeId("rst")
+  const path = `shiftRosters/${rosterId}`
+  const nowIso = new Date().toISOString()
+  const cleanDate =
+    input.shiftDate && /^\d{4}-\d{2}-\d{2}$/.test(input.shiftDate) ? input.shiftDate : nowIso.split("T")[0]
+
+  const payload = {
+    department: (normalizeDepartmentName(input.department) || input.department || "General").slice(0, 80),
+    employeeId: input.employeeId,
+    employeeName: input.employeeName.trim().slice(0, 120),
+    employeeEmail: input.employeeEmail.trim().slice(0, 200),
+    shiftDate: cleanDate,
+    shiftType: input.shiftType,
+    startTime: input.startTime.trim().slice(0, 16) || "08:00",
+    endTime: input.endTime.trim().slice(0, 16) || "17:00",
+    location: input.location.trim().slice(0, 120) || "ECG Accra West (Avenor)",
+    notes: input.notes?.trim() ? input.notes.trim().slice(0, 400) : null,
+    publishedById: uid,
+    publishedByName: (input.publishedByName || "Department Head").trim().slice(0, 120),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }
+
+  try {
+    await setDoc(doc(getFirebaseDb(), "shiftRosters", rosterId), payload)
+    return normalizeShiftRosterDoc(rosterId, { ...payload, createdAt: nowIso, updatedAt: nowIso })
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+export async function deleteShiftRoster(rosterId: string): Promise<void> {
+  const path = `shiftRosters/${rosterId}`
+  try {
+    await deleteDoc(doc(getFirebaseDb(), "shiftRosters", rosterId))
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path)
   }
 }
 

@@ -34,6 +34,13 @@ import {
   ExternalLink,
   Loader2,
   ArrowRightLeft,
+  Wrench,
+  Receipt,
+  HardHat,
+  Laptop,
+  FileWarning,
+  ClipboardList,
+  CalendarRange,
 } from "lucide-react"
 import { TimeTracking } from "@/components/time-tracking"
 import { AttendanceHistory } from "@/components/attendance-history"
@@ -48,6 +55,12 @@ import { ReportIssueForm } from "@/components/report-issue-form"
 import { IssuesList } from "@/components/issues-list"
 import { NotificationsPanel } from "@/components/notifications-panel"
 import { CybersecurityAwareness } from "@/components/cybersecurity-awareness"
+import { WorkOrdersPanel } from "@/components/work-orders-panel"
+import { ExpenseClaimsPanel } from "@/components/expense-claims-panel"
+import { SafetyChecklistsPanel } from "@/components/safety-checklists-panel"
+import { ITRequestsPanel } from "@/components/it-requests-panel"
+import { AuditExceptionsPanel } from "@/components/audit-exceptions-panel"
+import { OfficeRequisitionsPanel, ShiftRosterPanel } from "@/components/office-operations-panel"
 import { useAuth } from "@/components/auth-provider"
 import {
   getUsers,
@@ -55,6 +68,12 @@ import {
   getLeaveApplications,
   getIssues,
   getPayrolls,
+  getWorkOrders,
+  getExpenseClaims,
+  getSafetyChecklists,
+  getITRequests,
+  getAuditExceptions,
+  getOfficeRequisitions,
   verifyAttendanceRecord,
   reviewAttendanceApproval,
   getAuditLogs,
@@ -66,6 +85,12 @@ import {
   type LeaveApplication,
   type IssueRecord,
   type PayrollRecord,
+  type WorkOrderRecord,
+  type ExpenseClaimRecord,
+  type SafetyChecklistRecord,
+  type ITRequestRecord,
+  type AuditExceptionRecord,
+  type OfficeRequisitionRecord,
   type AuditLogRecord,
 } from "@/lib/api-client"
 import {
@@ -106,6 +131,14 @@ export function SupervisorDashboard() {
   const [pendingFieldShifts, setPendingFieldShifts] = useState<AttendanceRecord[]>([])
   const [pendingTeamLeavesCount, setPendingTeamLeavesCount] = useState(0)
   const [openIssuesCount, setOpenIssuesCount] = useState(0)
+  const [openWorkOrdersCount, setOpenWorkOrdersCount] = useState(0)
+  const [pendingClaimsCount, setPendingClaimsCount] = useState(0)
+  const [pendingClaimsTotalGhs, setPendingClaimsTotalGhs] = useState(0)
+  const [flaggedSafetyCount, setFlaggedSafetyCount] = useState(0)
+  const [pendingITRequestsCount, setPendingITRequestsCount] = useState(0)
+  const [openAuditExceptionsCount, setOpenAuditExceptionsCount] = useState(0)
+  const [remediationAuditCount, setRemediationAuditCount] = useState(0)
+  const [pendingRequisitionsCount, setPendingRequisitionsCount] = useState(0)
   const [payrolls, setPayrolls] = useState<PayrollRecord[]>([])
   const [recentActivities, setRecentActivities] = useState<AuditLogRecord[]>([])
   const [settings, setSettings] = useState<SupervisorSettings>(DEFAULT_SUPERVISOR_SETTINGS)
@@ -127,7 +160,22 @@ export function SupervisorDashboard() {
     if (!profile) return
     setIsRefreshing(true)
     try {
-      const [allUsers, attRes, allAttRes, leavesRes, issuesRes, payrollList, logs, savedSettings] = await Promise.all([
+      const [
+        allUsers,
+        attRes,
+        allAttRes,
+        leavesRes,
+        issuesRes,
+        payrollList,
+        workOrdersList,
+        expenseClaimsList,
+        safetyList,
+        itRequestsList,
+        auditExceptionsList,
+        requisitionsList,
+        logs,
+        savedSettings,
+      ] = await Promise.all([
         getUsers(profile),
         getAttendanceRecords({ allUsers: true, date: today }),
         getAttendanceRecords({ allUsers: true }),
@@ -136,6 +184,24 @@ export function SupervisorDashboard() {
         deptProfile.showPayrollReview || deptProfile.showIntegrityAudit
           ? getPayrolls().catch(() => [] as PayrollRecord[])
           : Promise.resolve([] as PayrollRecord[]),
+        deptProfile.showWorkOrders
+          ? getWorkOrders({ allUsers: true }).catch(() => [] as WorkOrderRecord[])
+          : Promise.resolve([] as WorkOrderRecord[]),
+        deptProfile.showExpenseClaimsApproval
+          ? getExpenseClaims({ allUsers: true }).catch(() => [] as ExpenseClaimRecord[])
+          : Promise.resolve([] as ExpenseClaimRecord[]),
+        deptProfile.showSafetyChecklists
+          ? getSafetyChecklists({ allUsers: true }).catch(() => [] as SafetyChecklistRecord[])
+          : Promise.resolve([] as SafetyChecklistRecord[]),
+        deptProfile.showITRequestsQueue
+          ? getITRequests({ allUsers: true }).catch(() => [] as ITRequestRecord[])
+          : Promise.resolve([] as ITRequestRecord[]),
+        deptProfile.showAuditExceptions
+          ? getAuditExceptions().catch(() => [] as AuditExceptionRecord[])
+          : Promise.resolve([] as AuditExceptionRecord[]),
+        deptProfile.showRequisitionsQueue
+          ? getOfficeRequisitions({ allUsers: true }).catch(() => [] as OfficeRequisitionRecord[])
+          : Promise.resolve([] as OfficeRequisitionRecord[]),
         getAuditLogs({ allUsers: true, max: 40 }),
         getSettings<SupervisorSettings>(`user_${profile.uid}`, DEFAULT_SUPERVISOR_SETTINGS),
       ])
@@ -206,16 +272,88 @@ export function SupervisorDashboard() {
       })
       setPendingTeamLeavesCount(pendingLeaves.length)
 
-      // Open issues (cross-department for HSE; department-scoped for others)
+      // Open issues routed to this leadership role
       const openIssues = issuesRes.issues.filter((iss) => {
         if (iss.status === "solved" || iss.status === "closed") return false
-        if (deptProfile.crossDepartmentIssues) return true
         const reporter = userById.get(iss.reporterId)
         const effectiveDept = normalizeDepartmentName(reporter?.department || iss.department)
-        return departmentsMatch(effectiveDept, supervisorDept)
+        if (deptProfile.kind === "hse") {
+          return iss.routingTarget === "hse" || departmentsMatch(effectiveDept, supervisorDept)
+        }
+        if (deptProfile.kind === "it_ops") {
+          return iss.routingTarget === "admin" || Boolean(iss.escalated) || departmentsMatch(effectiveDept, supervisorDept)
+        }
+        return departmentsMatch(effectiveDept, supervisorDept) && iss.routingTarget === "department" && !iss.escalated
       })
       setOpenIssuesCount(openIssues.length)
       setPayrolls(payrollList)
+
+      // Open Work Orders for Field Ops departments
+      if (deptProfile.showWorkOrders) {
+        const deptOpenOrders = workOrdersList.filter(
+          (wo) =>
+            departmentsMatch(wo.department, supervisorDept) &&
+            wo.status !== "completed" &&
+            wo.status !== "cancelled",
+        )
+        setOpenWorkOrdersCount(deptOpenOrders.length)
+      } else {
+        setOpenWorkOrdersCount(0)
+      }
+
+      // Pending Allowance & Expense Claims for Finance / Internal Audit
+      if (deptProfile.showExpenseClaimsApproval) {
+        const pendingClaims = expenseClaimsList.filter((cl) => cl.status === "pending")
+        setPendingClaimsCount(pendingClaims.length)
+        setPendingClaimsTotalGhs(
+          Math.round(pendingClaims.reduce((sum, cl) => sum + (Number(cl.amount) || 0), 0) * 100) / 100,
+        )
+      } else {
+        setPendingClaimsCount(0)
+        setPendingClaimsTotalGhs(0)
+      }
+
+      // Safety & PPE Checklists needing HSE or Department review
+      if (deptProfile.showSafetyChecklists) {
+        const scopedSafety = deptProfile.safetyChecklistsCrossDepartment
+          ? safetyList
+          : safetyList.filter((sc) => departmentsMatch(sc.department, supervisorDept))
+        setFlaggedSafetyCount(
+          scopedSafety.filter(
+            (sc) => sc.status === "submitted" || sc.status === "action_required" || (sc.incidentFlag && sc.status !== "closed"),
+          ).length,
+        )
+      } else {
+        setFlaggedSafetyCount(0)
+      }
+
+      // IT Equipment / Asset & Access Requests queue
+      if (deptProfile.showITRequestsQueue) {
+        setPendingITRequestsCount(
+          itRequestsList.filter((r) => r.status === "pending" || r.status === "in_progress").length,
+        )
+      } else {
+        setPendingITRequestsCount(0)
+      }
+
+      // Audit Exceptions (all for Internal Audit; targeted department for other heads)
+      if (deptProfile.showAuditExceptions) {
+        const scopedAudit = deptProfile.isAuditIssuer
+          ? auditExceptionsList
+          : auditExceptionsList.filter((ex) => departmentsMatch(ex.targetDepartment, supervisorDept))
+        setOpenAuditExceptionsCount(scopedAudit.filter((ex) => ex.status !== "closed").length)
+        setRemediationAuditCount(scopedAudit.filter((ex) => ex.status === "remediation_submitted").length)
+      } else {
+        setOpenAuditExceptionsCount(0)
+        setRemediationAuditCount(0)
+      }
+
+      // Departmental Requisitions queue for Office Ops units
+      if (deptProfile.showRequisitionsQueue) {
+        setPendingRequisitionsCount(requisitionsList.filter((req) => req.status === "pending").length)
+      } else {
+        setPendingRequisitionsCount(0)
+      }
 
       // Audit activity feed (system-wide read-only for Internal Audit; strictly department-scoped for other heads)
       if (deptProfile.crossDepartmentActivity) {
@@ -249,9 +387,18 @@ export function SupervisorDashboard() {
   }, [
     profile,
     today,
+    deptProfile.kind,
     deptProfile.showFieldInspector,
     deptProfile.fieldInspectorCrossDepartment,
     deptProfile.showPayrollReview,
+    deptProfile.showWorkOrders,
+    deptProfile.showExpenseClaimsApproval,
+    deptProfile.showSafetyChecklists,
+    deptProfile.safetyChecklistsCrossDepartment,
+    deptProfile.showITRequestsQueue,
+    deptProfile.showAuditExceptions,
+    deptProfile.isAuditIssuer,
+    deptProfile.showRequisitionsQueue,
     deptProfile.showIntegrityAudit,
     deptProfile.crossDepartmentIssues,
     deptProfile.crossDepartmentActivity,
@@ -431,11 +578,103 @@ export function SupervisorDashboard() {
     })
   }
 
+  if (deptProfile.showWorkOrders) {
+    navItems.push({
+      id: "work-orders",
+      label: openWorkOrdersCount > 0 ? `Work Orders (${openWorkOrdersCount})` : "Work Orders",
+      icon: Wrench,
+    })
+  }
+
+  if (deptProfile.showSafetyChecklists) {
+    navItems.push({
+      id: "safety",
+      label: deptProfile.safetyChecklistsCrossDepartment
+        ? flaggedSafetyCount > 0
+          ? `Safety & PPE (${flaggedSafetyCount})`
+          : "Safety & PPE Queue"
+        : flaggedSafetyCount > 0
+          ? `Safety & PPE (${flaggedSafetyCount})`
+          : "Safety & PPE",
+      icon: HardHat,
+    })
+  }
+
+  if (deptProfile.showITRequestsQueue) {
+    navItems.push({
+      id: "it-requests",
+      label: pendingITRequestsCount > 0 ? `IT Assets & Access (${pendingITRequestsCount})` : "IT Assets & Access",
+      icon: Laptop,
+    })
+  }
+
+  if (deptProfile.showAuditExceptions) {
+    navItems.push({
+      id: "audit",
+      label: deptProfile.isAuditIssuer
+        ? openAuditExceptionsCount > 0
+          ? `Audit Exceptions (${openAuditExceptionsCount})`
+          : "Audit Exceptions"
+        : openAuditExceptionsCount > 0
+          ? `Audit Findings (${openAuditExceptionsCount})`
+          : "Audit Findings",
+      icon: FileWarning,
+    })
+  }
+
   if (deptProfile.showPayrollReview) {
     navItems.push({
       id: "payroll",
       label: "Payroll & Overtime",
       icon: DollarSign,
+    })
+  }
+
+  if (deptProfile.showExpenseClaimsApproval) {
+    navItems.push({
+      id: "claims",
+      label: deptProfile.expenseClaimsReadOnly
+        ? "Claims Audit"
+        : pendingClaimsCount > 0
+          ? `Allowance Claims (${pendingClaimsCount})`
+          : "Allowance Claims",
+      icon: Receipt,
+    })
+  } else {
+    navItems.push({
+      id: "my-claims",
+      label: "My Claims",
+      icon: Receipt,
+    })
+  }
+
+  if (deptProfile.showRequisitionsQueue) {
+    navItems.push({
+      id: "requisitions",
+      label: pendingRequisitionsCount > 0 ? `Requisitions (${pendingRequisitionsCount})` : "Requisitions",
+      icon: ClipboardList,
+    })
+  } else {
+    navItems.push({
+      id: "my-requisitions",
+      label: "Requisitions",
+      icon: ClipboardList,
+    })
+  }
+
+  if (deptProfile.showShiftRoster) {
+    navItems.push({
+      id: "roster",
+      label: "Shift Roster",
+      icon: CalendarRange,
+    })
+  }
+
+  if (!deptProfile.showITRequestsQueue) {
+    navItems.push({
+      id: "my-it-requests",
+      label: "IT Requests",
+      icon: Laptop,
     })
   }
 
@@ -483,7 +722,7 @@ export function SupervisorDashboard() {
         : deptProfile.kind === "hse"
           ? "Safety & Compliance Oversight"
           : deptProfile.kind === "internal_audit"
-            ? "Read-Only Audit & Integrity"
+            ? "Audit, Compliance & Integrity"
             : deptProfile.kind === "it_ops"
               ? "IT Operations Leadership"
               : "Department Leadership"
@@ -514,7 +753,7 @@ export function SupervisorDashboard() {
           </div>
         </div>
 
-        <nav className="flex-1 p-4 space-y-1">
+        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon
             return (
@@ -667,16 +906,18 @@ export function SupervisorDashboard() {
                 ) : deptProfile.kind === "it_ops" ? (
                   <Card
                     className="cursor-pointer transition-colors hover:border-amber-300"
-                    onClick={() => setActiveTab("issues")}
+                    onClick={() => setActiveTab("it-requests")}
                   >
                     <CardHeader className="pb-2">
-                      <CardTitle className="text-sm font-medium text-muted-foreground">Open IT Issues</CardTitle>
+                      <CardTitle className="text-sm font-medium text-muted-foreground">Pending IT Requests</CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <div className={`text-2xl font-bold ${openIssuesCount > 0 ? "text-amber-600" : "text-navy"}`}>
-                        {openIssuesCount}
+                      <div className={`text-2xl font-bold ${pendingITRequestsCount > 0 ? "text-amber-600" : "text-navy"}`}>
+                        {pendingITRequestsCount}
                       </div>
-                      <p className="text-xs text-muted-foreground">Active tickets in IT queue</p>
+                      <p className="text-xs text-muted-foreground">
+                        {openIssuesCount} open IT support ticket{openIssuesCount === 1 ? "" : "s"}
+                      </p>
                     </CardContent>
                   </Card>
                 ) : (
@@ -866,22 +1107,33 @@ export function SupervisorDashboard() {
                     <div>
                       <CardTitle className="text-base text-navy flex items-center gap-2">
                         <DollarSign className="h-4 w-4 text-steel-blue" />
-                        Finance &amp; Payroll Reconciliation Snapshot
+                        Finance, Payroll &amp; Allowance Claims Snapshot
                       </CardTitle>
                       <CardDescription>
-                        Review approved staff attendance, overtime hours, and payroll batches across ECG
+                        Review approved staff attendance, overtime hours, payroll batches, and field allowance claims across ECG
                       </CardDescription>
                     </div>
-                    <Button
-                      size="sm"
-                      className="bg-steel-blue hover:bg-steel-blue/90 text-white"
-                      onClick={() => setActiveTab("payroll")}
-                    >
-                      Open Payroll &amp; Overtime
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="border-steel-blue/40 text-steel-blue"
+                        onClick={() => setActiveTab("claims")}
+                      >
+                        <Receipt className="mr-1.5 h-4 w-4" />
+                        Allowance Claims {pendingClaimsCount > 0 ? `(${pendingClaimsCount})` : ""}
+                      </Button>
+                      <Button
+                        size="sm"
+                        className="bg-steel-blue hover:bg-steel-blue/90 text-white"
+                        onClick={() => setActiveTab("payroll")}
+                      >
+                        Open Payroll &amp; Overtime
+                      </Button>
+                    </div>
                   </CardHeader>
                   <CardContent>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
                       <div className="rounded-lg border bg-slate-50 p-3">
                         <p className="text-xs text-muted-foreground">Active ECG Workforce</p>
                         <p className="text-lg font-bold text-navy mt-1">
@@ -892,6 +1144,15 @@ export function SupervisorDashboard() {
                         <p className="text-xs text-muted-foreground">Overtime Logged ({currentMonth})</p>
                         <p className="text-lg font-bold text-navy mt-1">{monthlyOvertimeHours} hrs</p>
                       </div>
+                      <div
+                        className="rounded-lg border bg-amber-50/60 border-amber-200 p-3 cursor-pointer hover:border-amber-400 transition-colors"
+                        onClick={() => setActiveTab("claims")}
+                      >
+                        <p className="text-xs text-amber-800">Pending Allowance Claims</p>
+                        <p className="text-lg font-bold text-amber-900 mt-1">
+                          {pendingClaimsCount} · GHS {pendingClaimsTotalGhs.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </p>
+                      </div>
                       <div className="rounded-lg border bg-slate-50 p-3">
                         <p className="text-xs text-muted-foreground">Latest Payroll Batch</p>
                         <p className="text-lg font-bold text-navy mt-1 capitalize">
@@ -900,6 +1161,131 @@ export function SupervisorDashboard() {
                       </div>
                     </div>
                   </CardContent>
+                </Card>
+              )}
+
+              {deptProfile.kind === "hse" && (
+                <Card className="border-amber-200 bg-amber-50/20">
+                  <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3">
+                    <div>
+                      <CardTitle className="text-base text-navy flex items-center gap-2">
+                        <HardHat className="h-4 w-4 text-amber-600" />
+                        Pre-Shift Safety &amp; PPE Checklists
+                        {flaggedSafetyCount > 0 && (
+                          <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
+                            {flaggedSafetyCount} requiring HSE review
+                          </Badge>
+                        )}
+                      </CardTitle>
+                      <CardDescription>
+                        Review field crew PPE compliance, hazard logs, and structured incident follow-ups across ECG
+                      </CardDescription>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="bg-steel-blue hover:bg-steel-blue/90 text-white"
+                      onClick={() => setActiveTab("safety")}
+                    >
+                      Open Safety &amp; PPE Queue
+                    </Button>
+                  </CardHeader>
+                </Card>
+              )}
+
+              {deptProfile.kind === "it_ops" && (
+                <Card className="border-steel-blue/40">
+                  <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3">
+                    <div>
+                      <CardTitle className="text-base text-navy flex items-center gap-2">
+                        <Laptop className="h-4 w-4 text-steel-blue" />
+                        IT Equipment, Asset &amp; Access Provisioning
+                        {pendingITRequestsCount > 0 && (
+                          <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
+                            {pendingITRequestsCount} pending
+                          </Badge>
+                        )}
+                      </CardTitle>
+                      <CardDescription>
+                        Assign ECG asset tags, fulfill laptop/radio/SIM requests, and provision system access
+                      </CardDescription>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="bg-steel-blue hover:bg-steel-blue/90 text-white"
+                      onClick={() => setActiveTab("it-requests")}
+                    >
+                      Manage IT Requests
+                    </Button>
+                  </CardHeader>
+                </Card>
+              )}
+
+              {deptProfile.kind === "internal_audit" && (
+                <Card className="border-steel-blue/40">
+                  <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3">
+                    <div>
+                      <CardTitle className="text-base text-navy flex items-center gap-2">
+                        <FileWarning className="h-4 w-4 text-steel-blue" />
+                        Audit Exceptions &amp; Compliance Sign-Off
+                        {openAuditExceptionsCount > 0 && (
+                          <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
+                            {openAuditExceptionsCount} open
+                          </Badge>
+                        )}
+                      </CardTitle>
+                      <CardDescription>
+                        {remediationAuditCount > 0
+                          ? `${remediationAuditCount} department remediation response${remediationAuditCount === 1 ? "" : "s"} ready for compliance sign-off`
+                          : "Raise formal audit exceptions, track departmental remediation, and sign off closures"}
+                      </CardDescription>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="bg-steel-blue hover:bg-steel-blue/90 text-white"
+                      onClick={() => setActiveTab("audit")}
+                    >
+                      Open Audit Exceptions
+                    </Button>
+                  </CardHeader>
+                </Card>
+              )}
+
+              {deptProfile.kind === "office_ops" && (
+                <Card className="border-steel-blue/40">
+                  <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3">
+                    <div>
+                      <CardTitle className="text-base text-navy flex items-center gap-2">
+                        <ClipboardList className="h-4 w-4 text-steel-blue" />
+                        Departmental Requisitions &amp; Shift Roster
+                        {pendingRequisitionsCount > 0 && (
+                          <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
+                            {pendingRequisitionsCount} pending requisitions
+                          </Badge>
+                        )}
+                      </CardTitle>
+                      <CardDescription>
+                        Approve cross-department supply, stores, vehicle, or legal requisitions and schedule team shift rosters
+                      </CardDescription>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="border-steel-blue/40 text-steel-blue"
+                        onClick={() => setActiveTab("roster")}
+                      >
+                        <CalendarRange className="mr-1.5 h-4 w-4" />
+                        Shift Roster
+                      </Button>
+                      <Button
+                        size="sm"
+                        className="bg-steel-blue hover:bg-steel-blue/90 text-white"
+                        onClick={() => setActiveTab("requisitions")}
+                      >
+                        Review Requisitions
+                      </Button>
+                    </div>
+                  </CardHeader>
                 </Card>
               )}
 
@@ -1081,7 +1467,72 @@ export function SupervisorDashboard() {
             />
           )}
 
+          {activeTab === "work-orders" && deptProfile.showWorkOrders && (
+            <WorkOrdersPanel
+              mode="supervisor"
+              department={userDepartment}
+              teamMembers={teamMembers}
+              onChanged={() => void loadData()}
+            />
+          )}
+
+          {activeTab === "safety" && deptProfile.showSafetyChecklists && (
+            <SafetyChecklistsPanel
+              mode={deptProfile.safetyChecklistsCrossDepartment ? "hse" : "department"}
+              department={userDepartment}
+              onChanged={() => void loadData()}
+            />
+          )}
+
+          {activeTab === "it-requests" && deptProfile.showITRequestsQueue && (
+            <ITRequestsPanel mode="it" onChanged={() => void loadData()} />
+          )}
+
+          {activeTab === "my-it-requests" && !deptProfile.showITRequestsQueue && (
+            <ITRequestsPanel mode="staff" onChanged={() => void loadData()} />
+          )}
+
+          {activeTab === "audit" && deptProfile.showAuditExceptions && (
+            <AuditExceptionsPanel
+              mode={deptProfile.isAuditIssuer ? "auditor" : "department"}
+              department={userDepartment}
+              onChanged={() => void loadData()}
+            />
+          )}
+
           {activeTab === "payroll" && deptProfile.showPayrollReview && <PayrollManagement />}
+
+          {activeTab === "claims" && deptProfile.showExpenseClaimsApproval && (
+            <ExpenseClaimsPanel
+              mode={deptProfile.expenseClaimsReadOnly ? "audit" : "finance"}
+              onChanged={() => void loadData()}
+            />
+          )}
+
+          {activeTab === "my-claims" && !deptProfile.showExpenseClaimsApproval && (
+            <ExpenseClaimsPanel mode="staff" onChanged={() => void loadData()} />
+          )}
+
+          {activeTab === "requisitions" && deptProfile.showRequisitionsQueue && (
+            <OfficeRequisitionsPanel
+              mode="reviewer"
+              reviewerDepartment={userDepartment}
+              onChanged={() => void loadData()}
+            />
+          )}
+
+          {activeTab === "my-requisitions" && !deptProfile.showRequisitionsQueue && (
+            <OfficeRequisitionsPanel mode="staff" onChanged={() => void loadData()} />
+          )}
+
+          {activeTab === "roster" && deptProfile.showShiftRoster && (
+            <ShiftRosterPanel
+              mode="supervisor"
+              department={userDepartment}
+              teamMembers={teamMembers}
+              onChanged={() => void loadData()}
+            />
+          )}
 
           {activeTab === "blockchain" && deptProfile.showBlockchainLedger && (
             <div className="space-y-6">
@@ -1198,8 +1649,10 @@ export function SupervisorDashboard() {
           )}
           {activeTab === "issues" && (
             <IssuesList
-              departmentFilter={deptProfile.crossDepartmentIssues ? undefined : userDepartment}
-              headerAction={<ReportIssueForm />}
+              mode={deptProfile.kind === "hse" ? "hse" : deptProfile.kind === "it_ops" ? "it" : "department"}
+              departmentFilter={deptProfile.kind === "hse" || deptProfile.kind === "it_ops" ? undefined : userDepartment}
+              headerAction={<ReportIssueForm onSubmitted={() => void loadData()} />}
+              onChanged={() => void loadData()}
             />
           )}
           {activeTab === "profile" && <UserProfile />}

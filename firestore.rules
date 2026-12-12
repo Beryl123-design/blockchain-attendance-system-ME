@@ -82,6 +82,18 @@ service cloud.firestore {
         && currentUserDoc().data.department == 'Internal Audit';
     }
 
+    function isHSEHead() {
+      return hasUserProfile()
+        && currentUserDoc().data.role == 'supervisor'
+        && currentUserDoc().data.department == 'Health, Safety & Environment (HSE)';
+    }
+
+    function isITHead() {
+      return hasUserProfile()
+        && currentUserDoc().data.role == 'supervisor'
+        && currentUserDoc().data.department == 'Information Technology (IT)';
+    }
+
     function isSupervisor() {
       return hasUserProfile() && currentUserDoc().data.role == 'supervisor';
     }
@@ -223,7 +235,9 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'reporterId', 'reporterName', 'department', 'issueType', 'title',
-          'description', 'status', 'priority', 'notes', 'createdAt', 'updatedAt'
+          'description', 'status', 'priority', 'notes',
+          'routingTarget', 'escalated', 'escalatedBy', 'escalatedAt', 'escalationReason', 'resolvedBy',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.reporterId)
         && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 120
@@ -234,6 +248,12 @@ service cloud.firestore {
         && data.status in ['pending', 'in-progress', 'solved', 'closed']
         && data.priority in ['low', 'medium', 'high']
         && data.notes is string && data.notes.size() <= 1000
+        && isOptionalEnum(data, 'routingTarget', ['department', 'hse', 'admin'])
+        && (!('escalated' in data) || data.escalated == null || data.escalated is bool)
+        && isOptionalString(data, 'escalatedBy', 120)
+        && isOptionalString(data, 'escalatedAt', 64)
+        && isOptionalString(data, 'escalationReason', 500)
+        && isOptionalString(data, 'resolvedBy', 120)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -281,6 +301,246 @@ service cloud.firestore {
         && data.scope in ['admin', 'hr', 'user']
         && isValidId(data.ownerId)
         && data.payload is map && data.payload.keys().size() <= 20
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkOrderData(data) {
+      return data.keys().hasAll([
+          'ticketNumber', 'title', 'description', 'category', 'priority', 'status',
+          'department', 'location', 'assignedToId', 'assignedToName', 'assignedToEmail',
+          'assignedById', 'assignedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ticketNumber', 'title', 'description', 'category', 'priority', 'status',
+          'department', 'location', 'latitude', 'longitude',
+          'assignedToId', 'assignedToName', 'assignedToEmail', 'assignedById', 'assignedByName',
+          'linkedAttendanceId', 'completionNotes', 'completionLatitude', 'completionLongitude',
+          'startedAt', 'completedAt', 'dueDate', 'createdAt', 'updatedAt'
+        ])
+        && data.ticketNumber is string && data.ticketNumber.size() >= 1 && data.ticketNumber.size() <= 32
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
+        && data.description is string && data.description.size() >= 3 && data.description.size() <= 1500
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.priority in ['low', 'medium', 'high', 'critical']
+        && data.status in ['assigned', 'en_route', 'in_progress', 'completed', 'cancelled']
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 80
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 160
+        && isOptionalNumber(data, 'latitude', -90, 90)
+        && isOptionalNumber(data, 'longitude', -180, 180)
+        && isValidId(data.assignedToId)
+        && data.assignedToName is string && data.assignedToName.size() >= 1 && data.assignedToName.size() <= 120
+        && data.assignedToEmail is string && data.assignedToEmail.size() <= 200
+        && isValidId(data.assignedById)
+        && data.assignedByName is string && data.assignedByName.size() >= 1 && data.assignedByName.size() <= 120
+        && (!('linkedAttendanceId' in data) || data.linkedAttendanceId == null || isValidId(data.linkedAttendanceId))
+        && isOptionalString(data, 'completionNotes', 1000)
+        && isOptionalNumber(data, 'completionLatitude', -90, 90)
+        && isOptionalNumber(data, 'completionLongitude', -180, 180)
+        && isOptionalString(data, 'startedAt', 64)
+        && isOptionalString(data, 'completedAt', 64)
+        && (!('dueDate' in data) || data.dueDate == null || isValidDateString(data.dueDate))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpenseClaimData(data) {
+      return data.keys().hasAll([
+          'claimNumber', 'userId', 'userName', 'userEmail', 'department',
+          'category', 'amount', 'currency', 'expenseDate', 'description',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'claimNumber', 'userId', 'userName', 'userEmail', 'department',
+          'category', 'amount', 'currency', 'expenseDate', 'description',
+          'receiptReference', 'linkedAttendanceId', 'linkedAttendanceLabel', 'linkedWorkOrderId',
+          'status', 'reviewedBy', 'reviewComment', 'reviewedAt',
+          'paymentReference', 'paidAt', 'createdAt', 'updatedAt'
+        ])
+        && data.claimNumber is string && data.claimNumber.size() >= 1 && data.claimNumber.size() <= 32
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && data.userEmail is string && data.userEmail.size() <= 200
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 80
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000
+        && data.currency == 'GHS'
+        && isValidDateString(data.expenseDate)
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 600
+        && isOptionalString(data, 'receiptReference', 120)
+        && (!('linkedAttendanceId' in data) || data.linkedAttendanceId == null || isValidId(data.linkedAttendanceId))
+        && isOptionalString(data, 'linkedAttendanceLabel', 140)
+        && (!('linkedWorkOrderId' in data) || data.linkedWorkOrderId == null || isValidId(data.linkedWorkOrderId))
+        && data.status in ['pending', 'approved', 'rejected', 'paid']
+        && isOptionalString(data, 'reviewedBy', 120)
+        && isOptionalString(data, 'reviewComment', 400)
+        && isOptionalString(data, 'reviewedAt', 64)
+        && isOptionalString(data, 'paymentReference', 120)
+        && isOptionalString(data, 'paidAt', 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSafetyChecklistData(data) {
+      return data.keys().hasAll([
+          'checklistNumber', 'userId', 'userName', 'userEmail', 'department',
+          'shiftDate', 'workLocation', 'ppeItems', 'allPpeVerified',
+          'hazardAssessment', 'incidentFlag', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'checklistNumber', 'userId', 'userName', 'userEmail', 'department',
+          'shiftDate', 'workLocation', 'linkedAttendanceId', 'linkedWorkOrderId',
+          'ppeItems', 'allPpeVerified', 'hazardAssessment', 'incidentFlag',
+          'incidentSummary', 'status', 'hseReviewerName', 'hseFollowUpNotes',
+          'reviewedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.checklistNumber is string && data.checklistNumber.size() >= 1 && data.checklistNumber.size() <= 32
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && data.userEmail is string && data.userEmail.size() <= 200
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 80
+        && isValidDateString(data.shiftDate)
+        && data.workLocation is string && data.workLocation.size() >= 1 && data.workLocation.size() <= 160
+        && (!('linkedAttendanceId' in data) || data.linkedAttendanceId == null || isValidId(data.linkedAttendanceId))
+        && (!('linkedWorkOrderId' in data) || data.linkedWorkOrderId == null || isValidId(data.linkedWorkOrderId))
+        && data.ppeItems is list && data.ppeItems.size() <= 12
+        && data.allPpeVerified is bool
+        && data.hazardAssessment is string && data.hazardAssessment.size() >= 3 && data.hazardAssessment.size() <= 600
+        && data.incidentFlag is bool
+        && isOptionalString(data, 'incidentSummary', 800)
+        && data.status in ['submitted', 'cleared', 'action_required', 'closed']
+        && isOptionalString(data, 'hseReviewerName', 120)
+        && isOptionalString(data, 'hseFollowUpNotes', 1000)
+        && isOptionalString(data, 'reviewedAt', 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidITRequestData(data) {
+      return data.keys().hasAll([
+          'requestNumber', 'userId', 'userName', 'userEmail', 'department',
+          'requestType', 'itemName', 'priority', 'justification', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'requestNumber', 'userId', 'userName', 'userEmail', 'department',
+          'requestType', 'itemName', 'assetTag', 'priority', 'justification',
+          'status', 'assignedToName', 'resolutionNotes', 'reviewedBy',
+          'fulfilledAt', 'createdAt', 'updatedAt'
+        ])
+        && data.requestNumber is string && data.requestNumber.size() >= 1 && data.requestNumber.size() <= 32
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+        && data.userEmail is string && data.userEmail.size() <= 200
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 80
+        && data.requestType in ['equipment', 'software', 'system_access', 'repair']
+        && data.itemName is string && data.itemName.size() >= 2 && data.itemName.size() <= 150
+        && isOptionalString(data, 'assetTag', 64)
+        && data.priority in ['low', 'medium', 'high', 'urgent']
+        && data.justification is string && data.justification.size() >= 5 && data.justification.size() <= 800
+        && data.status in ['pending', 'approved', 'in_progress', 'fulfilled', 'rejected']
+        && isOptionalString(data, 'assignedToName', 120)
+        && isOptionalString(data, 'resolutionNotes', 600)
+        && isOptionalString(data, 'reviewedBy', 120)
+        && isOptionalString(data, 'fulfilledAt', 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditExceptionData(data) {
+      return data.keys().hasAll([
+          'reportNumber', 'title', 'category', 'severity', 'targetDepartment',
+          'findingSummary', 'recommendation', 'status', 'raisedById', 'raisedByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reportNumber', 'title', 'category', 'severity', 'targetDepartment',
+          'referenceType', 'referenceId', 'findingSummary', 'recommendation', 'dueDate',
+          'status', 'raisedById', 'raisedByName', 'remediationResponse',
+          'remediationBy', 'remediationAt', 'complianceSignOffBy',
+          'complianceSignOffNotes', 'signedOffAt', 'createdAt', 'updatedAt'
+        ])
+        && data.reportNumber is string && data.reportNumber.size() >= 1 && data.reportNumber.size() <= 32
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 150
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.severity in ['low', 'medium', 'high', 'critical']
+        && data.targetDepartment is string && data.targetDepartment.size() >= 1 && data.targetDepartment.size() <= 80
+        && isOptionalString(data, 'referenceType', 40)
+        && isOptionalString(data, 'referenceId', 128)
+        && data.findingSummary is string && data.findingSummary.size() >= 5 && data.findingSummary.size() <= 1500
+        && data.recommendation is string && data.recommendation.size() >= 5 && data.recommendation.size() <= 1000
+        && (!('dueDate' in data) || data.dueDate == null || isValidDateString(data.dueDate))
+        && data.status in ['open', 'remediation_submitted', 'signed_off', 'closed']
+        && isValidId(data.raisedById)
+        && data.raisedByName is string && data.raisedByName.size() >= 1 && data.raisedByName.size() <= 120
+        && isOptionalString(data, 'remediationResponse', 1200)
+        && isOptionalString(data, 'remediationBy', 120)
+        && isOptionalString(data, 'remediationAt', 64)
+        && isOptionalString(data, 'complianceSignOffBy', 120)
+        && isOptionalString(data, 'complianceSignOffNotes', 600)
+        && isOptionalString(data, 'signedOffAt', 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOfficeRequisitionData(data) {
+      return data.keys().hasAll([
+          'reqNumber', 'requesterId', 'requesterName', 'requesterEmail', 'department',
+          'targetUnit', 'category', 'title', 'description', 'quantity',
+          'priority', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reqNumber', 'requesterId', 'requesterName', 'requesterEmail', 'department',
+          'targetUnit', 'category', 'title', 'description', 'quantity',
+          'estimatedCostGhs', 'priority', 'neededByDate', 'status',
+          'approverName', 'approverComment', 'approvedAt', 'fulfilledAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.reqNumber is string && data.reqNumber.size() >= 1 && data.reqNumber.size() <= 32
+        && isValidId(data.requesterId)
+        && data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 120
+        && data.requesterEmail is string && data.requesterEmail.size() <= 200
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 80
+        && data.targetUnit is string && data.targetUnit.size() >= 1 && data.targetUnit.size() <= 80
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 150
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 1000
+        && data.quantity is number && data.quantity >= 1 && data.quantity <= 100000
+        && isOptionalNumber(data, 'estimatedCostGhs', 0, 5000000)
+        && data.priority in ['low', 'medium', 'high', 'urgent']
+        && (!('neededByDate' in data) || data.neededByDate == null || isValidDateString(data.neededByDate))
+        && data.status in ['pending', 'approved', 'fulfilled', 'rejected']
+        && isOptionalString(data, 'approverName', 120)
+        && isOptionalString(data, 'approverComment', 500)
+        && isOptionalString(data, 'approvedAt', 64)
+        && isOptionalString(data, 'fulfilledAt', 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShiftRosterData(data) {
+      return data.keys().hasAll([
+          'department', 'employeeId', 'employeeName', 'employeeEmail',
+          'shiftDate', 'shiftType', 'startTime', 'endTime', 'location',
+          'publishedById', 'publishedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'department', 'employeeId', 'employeeName', 'employeeEmail',
+          'shiftDate', 'shiftType', 'startTime', 'endTime', 'location',
+          'notes', 'publishedById', 'publishedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 80
+        && isValidId(data.employeeId)
+        && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120
+        && data.employeeEmail is string && data.employeeEmail.size() <= 200
+        && isValidDateString(data.shiftDate)
+        && data.shiftType in ['day_office', 'field_duty', 'standby_callout', 'night_shift', 'off_duty']
+        && data.startTime is string && data.startTime.size() >= 1 && data.startTime.size() <= 16
+        && data.endTime is string && data.endTime.size() >= 1 && data.endTime.size() <= 16
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+        && isOptionalString(data, 'notes', 400)
+        && isValidId(data.publishedById)
+        && data.publishedByName is string && data.publishedByName.size() >= 1 && data.publishedByName.size() <= 120
+        && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -465,8 +725,10 @@ service cloud.firestore {
         && isValidLeaveData(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && incoming().userId == request.auth.uid
-        && incoming().status == 'pending'
+        && (
+          isAdmin()
+          || (incoming().userId == request.auth.uid && incoming().status == 'pending')
+        )
         && exists(/databases/$(database)/documents/users/$(incoming().userId));
 
       allow update: if isSignedIn()
@@ -500,8 +762,10 @@ service cloud.firestore {
         && isValidIssueData(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && incoming().reporterId == request.auth.uid
-        && incoming().status == 'pending'
+        && (
+          isAdmin()
+          || (incoming().reporterId == request.auth.uid && incoming().status == 'pending')
+        )
         && exists(/databases/$(database)/documents/users/$(incoming().reporterId));
 
       allow update: if isSignedIn()
@@ -516,7 +780,9 @@ service cloud.firestore {
             isPrivilegedStaff()
             && existing().status != 'closed'
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'notes', 'priority', 'updatedAt'
+              'status', 'notes', 'priority',
+              'escalated', 'escalatedBy', 'escalatedAt', 'escalationReason', 'resolvedBy',
+              'updatedAt'
             ])
           )
           || (
@@ -651,6 +917,411 @@ service cloud.firestore {
         );
 
       allow delete: if isSignedIn() && isValidId(settingId) && isAdmin();
+    }
+
+    match /workOrders/{orderId} {
+      allow get: if isSignedIn()
+        && isValidId(orderId)
+        && (
+          isPrivilegedStaff()
+          || (resource != null && (existing().assignedToId == request.auth.uid || existing().assignedById == request.auth.uid))
+        );
+      allow list: if isSignedIn() && (isPrivilegedStaff() || existing().assignedToId == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && isValidId(orderId)
+        && isValidWorkOrderData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().assignedById == request.auth.uid
+        && (isAdmin() || (isSupervisor() && incoming().status == 'assigned'))
+        && exists(/databases/$(database)/documents/users/$(incoming().assignedToId));
+
+      allow update: if isSignedIn()
+        && isValidId(orderId)
+        && isValidWorkOrderData(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().assignedById == existing().assignedById
+        && incoming().ticketNumber == existing().ticketNumber
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isSupervisor()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'category', 'priority', 'status',
+              'location', 'latitude', 'longitude',
+              'assignedToId', 'assignedToName', 'assignedToEmail',
+              'dueDate', 'completionNotes', 'updatedAt'
+            ])
+          )
+          || (
+            existing().assignedToId == request.auth.uid
+            && existing().status != 'cancelled'
+            && incoming().status in ['assigned', 'en_route', 'in_progress', 'completed']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'linkedAttendanceId', 'completionNotes',
+              'completionLatitude', 'completionLongitude',
+              'startedAt', 'completedAt', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(orderId) && isAdmin();
+    }
+
+    match /expenseClaims/{claimId} {
+      allow get: if isSignedIn()
+        && isValidId(claimId)
+        && (
+          isAdmin()
+          || isFinanceHead()
+          || isAuditHead()
+          || isHR()
+          || (resource != null && existing().userId == request.auth.uid)
+        );
+      allow list: if isSignedIn()
+        && (
+          isAdmin()
+          || isFinanceHead()
+          || isAuditHead()
+          || isHR()
+          || existing().userId == request.auth.uid
+        );
+
+      allow create: if isSignedIn()
+        && isValidId(claimId)
+        && isValidExpenseClaimData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().userId == request.auth.uid
+            && incoming().status == 'pending'
+            && (!('reviewedBy' in incoming()) || incoming().reviewedBy == null)
+            && (!('reviewComment' in incoming()) || incoming().reviewComment == null)
+            && (!('reviewedAt' in incoming()) || incoming().reviewedAt == null)
+            && (!('paymentReference' in incoming()) || incoming().paymentReference == null)
+            && (!('paidAt' in incoming()) || incoming().paidAt == null)
+          )
+        )
+        && exists(/databases/$(database)/documents/users/$(incoming().userId));
+
+      allow update: if isSignedIn()
+        && isValidId(claimId)
+        && isValidExpenseClaimData(incoming())
+        && incoming().userId == existing().userId
+        && incoming().claimNumber == existing().claimNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isFinanceHead()
+            && existing().userId != request.auth.uid
+            && incoming().status in ['approved', 'rejected', 'paid']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewedBy', 'reviewComment', 'reviewedAt',
+              'paymentReference', 'paidAt', 'updatedAt'
+            ])
+          )
+          || (
+            existing().userId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'category', 'amount', 'expenseDate', 'description',
+              'receiptReference', 'linkedAttendanceId', 'linkedAttendanceLabel',
+              'linkedWorkOrderId', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(claimId)
+        && (
+          isAdmin()
+          || (existing().userId == request.auth.uid && existing().status == 'pending')
+        );
+    }
+
+    match /safetyChecklists/{checklistId} {
+      allow get: if isSignedIn()
+        && isValidId(checklistId)
+        && (
+          isPrivilegedStaff()
+          || (resource != null && existing().userId == request.auth.uid)
+        );
+      allow list: if isSignedIn()
+        && (
+          isPrivilegedStaff()
+          || existing().userId == request.auth.uid
+        );
+
+      allow create: if isSignedIn()
+        && isValidId(checklistId)
+        && isValidSafetyChecklistData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().userId == request.auth.uid
+            && incoming().status in ['submitted', 'action_required']
+            && (!('hseReviewerName' in incoming()) || incoming().hseReviewerName == null)
+            && (!('hseFollowUpNotes' in incoming()) || incoming().hseFollowUpNotes == null)
+            && (!('reviewedAt' in incoming()) || incoming().reviewedAt == null)
+          )
+        )
+        && exists(/databases/$(database)/documents/users/$(incoming().userId));
+
+      allow update: if isSignedIn()
+        && isValidId(checklistId)
+        && isValidSafetyChecklistData(incoming())
+        && incoming().userId == existing().userId
+        && incoming().checklistNumber == existing().checklistNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isHSEHead()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'hseReviewerName', 'hseFollowUpNotes', 'reviewedAt', 'updatedAt'
+            ])
+          )
+          || (
+            existing().userId == request.auth.uid
+            && existing().status in ['submitted', 'action_required']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hazardAssessment', 'incidentFlag', 'incidentSummary',
+              'linkedAttendanceId', 'linkedWorkOrderId', 'status', 'updatedAt'
+            ])
+            && incoming().status in ['submitted', 'action_required']
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(checklistId) && isAdmin();
+    }
+
+    match /itRequests/{requestId} {
+      allow get: if isSignedIn()
+        && isValidId(requestId)
+        && (
+          isAdmin()
+          || isITHead()
+          || isAuditHead()
+          || isHR()
+          || (resource != null && existing().userId == request.auth.uid)
+        );
+      allow list: if isSignedIn()
+        && (
+          isAdmin()
+          || isITHead()
+          || isAuditHead()
+          || isHR()
+          || existing().userId == request.auth.uid
+        );
+
+      allow create: if isSignedIn()
+        && isValidId(requestId)
+        && isValidITRequestData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().userId == request.auth.uid
+            && incoming().status == 'pending'
+            && (!('assetTag' in incoming()) || incoming().assetTag == null)
+            && (!('assignedToName' in incoming()) || incoming().assignedToName == null)
+            && (!('resolutionNotes' in incoming()) || incoming().resolutionNotes == null)
+            && (!('reviewedBy' in incoming()) || incoming().reviewedBy == null)
+            && (!('fulfilledAt' in incoming()) || incoming().fulfilledAt == null)
+          )
+        )
+        && exists(/databases/$(database)/documents/users/$(incoming().userId));
+
+      allow update: if isSignedIn()
+        && isValidId(requestId)
+        && isValidITRequestData(incoming())
+        && incoming().userId == existing().userId
+        && incoming().requestNumber == existing().requestNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isITHead()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'assetTag', 'assignedToName', 'resolutionNotes',
+              'reviewedBy', 'fulfilledAt', 'updatedAt'
+            ])
+          )
+          || (
+            existing().userId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'itemName', 'priority', 'justification', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(requestId)
+        && (
+          isAdmin()
+          || (existing().userId == request.auth.uid && existing().status == 'pending')
+        );
+    }
+
+    match /auditExceptions/{exceptionId} {
+      allow get: if isSignedIn() && isValidId(exceptionId) && isPrivilegedStaff();
+      allow list: if isSignedIn() && isPrivilegedStaff();
+
+      allow create: if isSignedIn()
+        && isValidId(exceptionId)
+        && isValidAuditExceptionData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().raisedById == request.auth.uid
+        && (isAdmin() || (isAuditHead() && incoming().status == 'open'));
+
+      allow update: if isSignedIn()
+        && isValidId(exceptionId)
+        && isValidAuditExceptionData(incoming())
+        && incoming().raisedById == existing().raisedById
+        && incoming().reportNumber == existing().reportNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isAuditHead()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'severity', 'recommendation', 'dueDate', 'status',
+              'complianceSignOffBy', 'complianceSignOffNotes', 'signedOffAt', 'updatedAt'
+            ])
+          )
+          || (
+            (isSupervisor() || isHR())
+            && !isAuditHead()
+            && existing().status in ['open', 'remediation_submitted']
+            && incoming().status == 'remediation_submitted'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'remediationResponse', 'remediationBy', 'remediationAt', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(exceptionId) && isAdmin();
+    }
+
+    match /officeRequisitions/{requisitionId} {
+      allow get: if isSignedIn()
+        && isValidId(requisitionId)
+        && (
+          isPrivilegedStaff()
+          || (resource != null && existing().requesterId == request.auth.uid)
+        );
+      allow list: if isSignedIn()
+        && (
+          isPrivilegedStaff()
+          || existing().requesterId == request.auth.uid
+        );
+
+      allow create: if isSignedIn()
+        && isValidId(requisitionId)
+        && isValidOfficeRequisitionData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().requesterId == request.auth.uid
+            && incoming().status == 'pending'
+            && (!('approverName' in incoming()) || incoming().approverName == null)
+            && (!('approverComment' in incoming()) || incoming().approverComment == null)
+            && (!('approvedAt' in incoming()) || incoming().approvedAt == null)
+            && (!('fulfilledAt' in incoming()) || incoming().fulfilledAt == null)
+          )
+        )
+        && exists(/databases/$(database)/documents/users/$(incoming().requesterId));
+
+      allow update: if isSignedIn()
+        && isValidId(requisitionId)
+        && isValidOfficeRequisitionData(incoming())
+        && incoming().requesterId == existing().requesterId
+        && incoming().reqNumber == existing().reqNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            (isHR() || isSupervisor())
+            && existing().requesterId != request.auth.uid
+            && incoming().status in ['approved', 'fulfilled', 'rejected']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'approverName', 'approverComment', 'approvedAt', 'fulfilledAt', 'updatedAt'
+            ])
+          )
+          || (
+            existing().requesterId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'quantity', 'estimatedCostGhs', 'priority', 'neededByDate', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(requisitionId)
+        && (
+          isAdmin()
+          || (existing().requesterId == request.auth.uid && existing().status == 'pending')
+        );
+    }
+
+    match /shiftRosters/{rosterId} {
+      allow get: if isSignedIn()
+        && isValidId(rosterId)
+        && (
+          isPrivilegedStaff()
+          || (resource != null && existing().employeeId == request.auth.uid)
+        );
+      allow list: if isSignedIn()
+        && (
+          isPrivilegedStaff()
+          || existing().employeeId == request.auth.uid
+        );
+
+      allow create: if isSignedIn()
+        && isValidId(rosterId)
+        && isValidShiftRosterData(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().publishedById == request.auth.uid
+        && (isAdmin() || isHR() || isSupervisor())
+        && exists(/databases/$(database)/documents/users/$(incoming().employeeId));
+
+      allow update: if isSignedIn()
+        && isValidId(rosterId)
+        && isValidShiftRosterData(incoming())
+        && incoming().employeeId == existing().employeeId
+        && incoming().publishedById == existing().publishedById
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isHR() || isSupervisor())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'shiftDate', 'shiftType', 'startTime', 'endTime', 'location', 'notes', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn()
+        && isValidId(rosterId)
+        && (isAdmin() || isHR() || isSupervisor());
     }
   }
 }

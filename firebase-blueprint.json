@@ -113,6 +113,12 @@
         "status": { "type": "string", "enum": ["pending", "in-progress", "solved", "closed"] },
         "priority": { "type": "string", "enum": ["low", "medium", "high"] },
         "notes": { "type": "string", "maxLength": 1000 },
+        "routingTarget": { "type": "string", "enum": ["department", "hse", "admin"] },
+        "escalated": { "type": "boolean" },
+        "escalatedBy": { "type": "string", "maxLength": 120 },
+        "escalatedAt": { "type": "string", "format": "date-time" },
+        "escalationReason": { "type": "string", "maxLength": 500 },
+        "resolvedBy": { "type": "string", "maxLength": 120 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -175,6 +181,200 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["scope", "ownerId", "payload", "updatedAt"]
+    },
+    "WorkOrder": {
+      "title": "WorkOrder",
+      "description": "Field dispatch job tickets assigned by department heads and linked to employee shifts and GPS.",
+      "type": "object",
+      "properties": {
+        "ticketNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "description": { "type": "string", "minLength": 3, "maxLength": 1500 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "status": { "type": "string", "enum": ["assigned", "en_route", "in_progress", "completed", "cancelled"] },
+        "department": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "assignedToId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedToName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "assignedToEmail": { "type": "string", "maxLength": 200 },
+        "assignedById": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "linkedAttendanceId": { "type": "string", "maxLength": 128 },
+        "completionNotes": { "type": "string", "maxLength": 1000 },
+        "completionLatitude": { "type": "number" },
+        "completionLongitude": { "type": "number" },
+        "startedAt": { "type": "string", "maxLength": 64 },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "dueDate": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketNumber", "title", "description", "category", "priority", "status", "department", "location", "assignedToId", "assignedToName", "assignedToEmail", "assignedById", "assignedByName", "createdAt", "updatedAt"]
+    },
+    "ExpenseClaim": {
+      "title": "ExpenseClaim",
+      "description": "Field allowance, call-out, and transport reimbursement claims reviewed and reconciled by Finance.",
+      "type": "object",
+      "properties": {
+        "claimNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["GHS"] },
+        "expenseDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "receiptReference": { "type": "string", "maxLength": 120 },
+        "linkedAttendanceId": { "type": "string", "maxLength": 128 },
+        "linkedAttendanceLabel": { "type": "string", "maxLength": 140 },
+        "linkedWorkOrderId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "paid"] },
+        "reviewedBy": { "type": "string", "maxLength": 120 },
+        "reviewComment": { "type": "string", "maxLength": 400 },
+        "reviewedAt": { "type": "string", "maxLength": 64 },
+        "paymentReference": { "type": "string", "maxLength": 120 },
+        "paidAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimNumber", "userId", "userName", "userEmail", "department", "category", "amount", "currency", "expenseDate", "description", "status", "createdAt", "updatedAt"]
+    },
+    "SafetyChecklist": {
+      "title": "SafetyChecklist",
+      "description": "HSE pre-shift safety, PPE verification sign-offs tied to field dispatches, and structured incident follow-ups.",
+      "type": "object",
+      "properties": {
+        "checklistNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "shiftDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "workLocation": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "linkedAttendanceId": { "type": "string", "maxLength": 128 },
+        "linkedWorkOrderId": { "type": "string", "maxLength": 128 },
+        "ppeItems": { "type": "array", "maxItems": 12 },
+        "allPpeVerified": { "type": "boolean" },
+        "hazardAssessment": { "type": "string", "minLength": 3, "maxLength": 600 },
+        "incidentFlag": { "type": "boolean" },
+        "incidentSummary": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["submitted", "cleared", "action_required", "closed"] },
+        "hseReviewerName": { "type": "string", "maxLength": 120 },
+        "hseFollowUpNotes": { "type": "string", "maxLength": 1000 },
+        "reviewedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["checklistNumber", "userId", "userName", "userEmail", "department", "shiftDate", "workLocation", "ppeItems", "allPpeVerified", "hazardAssessment", "incidentFlag", "status", "createdAt", "updatedAt"]
+    },
+    "ITRequest": {
+      "title": "ITRequest",
+      "description": "IT equipment, hardware asset provisioning, software, and system access requests.",
+      "type": "object",
+      "properties": {
+        "requestNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "requestType": { "type": "string", "enum": ["equipment", "software", "system_access", "repair"] },
+        "itemName": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "assetTag": { "type": "string", "maxLength": 64 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "justification": { "type": "string", "minLength": 5, "maxLength": 800 },
+        "status": { "type": "string", "enum": ["pending", "approved", "in_progress", "fulfilled", "rejected"] },
+        "assignedToName": { "type": "string", "maxLength": 120 },
+        "resolutionNotes": { "type": "string", "maxLength": 600 },
+        "reviewedBy": { "type": "string", "maxLength": 120 },
+        "fulfilledAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestNumber", "userId", "userName", "userEmail", "department", "requestType", "itemName", "priority", "justification", "status", "createdAt", "updatedAt"]
+    },
+    "AuditException": {
+      "title": "AuditException",
+      "description": "Formal Internal Audit exception reports, departmental remediation responses, and compliance sign-offs.",
+      "type": "object",
+      "properties": {
+        "reportNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 150 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "targetDepartment": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "referenceType": { "type": "string", "maxLength": 40 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "findingSummary": { "type": "string", "minLength": 5, "maxLength": 1500 },
+        "recommendation": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "dueDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["open", "remediation_submitted", "signed_off", "closed"] },
+        "raisedById": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "raisedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "remediationResponse": { "type": "string", "maxLength": 1200 },
+        "remediationBy": { "type": "string", "maxLength": 120 },
+        "remediationAt": { "type": "string", "maxLength": 64 },
+        "complianceSignOffBy": { "type": "string", "maxLength": 120 },
+        "complianceSignOffNotes": { "type": "string", "maxLength": 600 },
+        "signedOffAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportNumber", "title", "category", "severity", "targetDepartment", "findingSummary", "recommendation", "status", "raisedById", "raisedByName", "createdAt", "updatedAt"]
+    },
+    "OfficeRequisition": {
+      "title": "OfficeRequisition",
+      "description": "Departmental requisitions and service requests handled by HR, Procurement & Stores, Administration, and Legal.",
+      "type": "object",
+      "properties": {
+        "reqNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "requesterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "requesterEmail": { "type": "string", "maxLength": 200 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetUnit": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "quantity": { "type": "number" },
+        "estimatedCostGhs": { "type": "number" },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "neededByDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["pending", "approved", "fulfilled", "rejected"] },
+        "approverName": { "type": "string", "maxLength": 120 },
+        "approverComment": { "type": "string", "maxLength": 500 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "fulfilledAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reqNumber", "requesterId", "requesterName", "requesterEmail", "department", "targetUnit", "category", "title", "description", "quantity", "priority", "status", "createdAt", "updatedAt"]
+    },
+    "ShiftRoster": {
+      "title": "ShiftRoster",
+      "description": "Departmental shift schedules, duty assignments, and standby call-out rosters.",
+      "type": "object",
+      "properties": {
+        "department": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "employeeEmail": { "type": "string", "maxLength": 200 },
+        "shiftDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "shiftType": { "type": "string", "enum": ["day_office", "field_duty", "standby_callout", "night_shift", "off_duty"] },
+        "startTime": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "endTime": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "publishedById": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "publishedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["department", "employeeId", "employeeName", "employeeEmail", "shiftDate", "shiftType", "startTime", "endTime", "location", "publishedById", "publishedByName", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -209,6 +409,34 @@
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/Setting" },
       "description": "System, HR, and user configuration documents."
+    },
+    "/workOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/WorkOrder" },
+      "description": "Field unit work orders and dispatch job tickets."
+    },
+    "/expenseClaims/{claimId}": {
+      "schema": { "$ref": "#/entities/ExpenseClaim" },
+      "description": "Staff field allowance and expense reimbursement claims."
+    },
+    "/safetyChecklists/{checklistId}": {
+      "schema": { "$ref": "#/entities/SafetyChecklist" },
+      "description": "HSE pre-shift safety & PPE checklists and incident follow-up records."
+    },
+    "/itRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ITRequest" },
+      "description": "IT equipment, hardware asset, software, and system access requests."
+    },
+    "/auditExceptions/{exceptionId}": {
+      "schema": { "$ref": "#/entities/AuditException" },
+      "description": "Internal Audit formal exception reports, remediation responses, and compliance sign-offs."
+    },
+    "/officeRequisitions/{requisitionId}": {
+      "schema": { "$ref": "#/entities/OfficeRequisition" },
+      "description": "Departmental office, procurement, stores, HR, and legal requisitions."
+    },
+    "/shiftRosters/{rosterId}": {
+      "schema": { "$ref": "#/entities/ShiftRoster" },
+      "description": "Departmental shift rosters and standby duty assignments."
     }
   }
 }
