@@ -14,7 +14,7 @@ import { login, registerUser, isExpressMode } from "@/lib/api-client"
 import { ECG_DEPARTMENTS, getJobTitlePlaceholder } from "@/lib/departments"
 import { useAuth } from "@/components/auth-provider"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { AlertCircle, CheckCircle2, LogIn, Mail, KeyRound } from "lucide-react"
+import { AlertCircle, CheckCircle2, Eye, EyeOff, LogIn, Mail, KeyRound } from "lucide-react"
 
 function formatAuthError(error: unknown, fallback: string): string {
   const raw = error instanceof Error ? error.message : fallback
@@ -74,9 +74,12 @@ export default function SignInForm() {
   // Email & Password fields
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
+  const [showPassword, setShowPassword] = useState(false)
   const [regEmail, setRegEmail] = useState("")
   const [regPassword, setRegPassword] = useState("")
+  const [showRegPassword, setShowRegPassword] = useState(false)
   const [regConfirmPassword, setRegConfirmPassword] = useState("")
+  const [showRegConfirmPassword, setShowRegConfirmPassword] = useState(false)
   const [regName, setRegName] = useState("")
   const [regDepartment, setRegDepartment] = useState<string>("Engineering")
   const [regJobTitle, setRegJobTitle] = useState("")
@@ -299,6 +302,7 @@ export default function SignInForm() {
                   {!expressMode && (
                     <button
                       type="button"
+                      data-inline-button="true"
                       onClick={handleForgotPassword}
                       disabled={isResetting}
                       className="text-xs font-medium text-steel-blue hover:underline disabled:opacity-50"
@@ -307,15 +311,26 @@ export default function SignInForm() {
                     </button>
                   )}
                 </div>
-                <Input
-                  id="password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  className="border-steel-blue/50 focus-visible:ring-steel-blue"
-                />
+                <div className="relative">
+                  <Input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    className="pr-11 border-steel-blue/50 focus-visible:ring-steel-blue"
+                  />
+                  <button
+                    type="button"
+                    data-inline-button="true"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute inset-y-0 right-0 z-10 flex w-10 items-center justify-center rounded-r-md text-navy/80 hover:text-navy focus:outline-none focus-visible:ring-2 focus-visible:ring-steel-blue"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4 shrink-0" /> : <Eye className="h-4 w-4 shrink-0" />}
+                  </button>
+                </div>
               </div>
               <Button
                 type="submit"
@@ -386,25 +401,49 @@ export default function SignInForm() {
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="reg-password" className="text-navy">Password (min 8 characters)</Label>
-                <Input
-                  id="reg-password"
-                  type="password"
-                  autoComplete="new-password"
-                  value={regPassword}
-                  onChange={(e) => setRegPassword(e.target.value)}
-                  required
-                />
+                <div className="relative">
+                  <Input
+                    id="reg-password"
+                    type={showRegPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    required
+                    className="pr-11 border-steel-blue/50 focus-visible:ring-steel-blue"
+                  />
+                  <button
+                    type="button"
+                    data-inline-button="true"
+                    onClick={() => setShowRegPassword((prev) => !prev)}
+                    aria-label={showRegPassword ? "Hide password" : "Show password"}
+                    className="absolute inset-y-0 right-0 z-10 flex w-10 items-center justify-center rounded-r-md text-navy/80 hover:text-navy focus:outline-none focus-visible:ring-2 focus-visible:ring-steel-blue"
+                  >
+                    {showRegPassword ? <EyeOff className="h-4 w-4 shrink-0" /> : <Eye className="h-4 w-4 shrink-0" />}
+                  </button>
+                </div>
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="reg-confirm-password" className="text-navy">Confirm Password</Label>
-                <Input
-                  id="reg-confirm-password"
-                  type="password"
-                  autoComplete="new-password"
-                  value={regConfirmPassword}
-                  onChange={(e) => setRegConfirmPassword(e.target.value)}
-                  required
-                />
+                <div className="relative">
+                  <Input
+                    id="reg-confirm-password"
+                    type={showRegConfirmPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    value={regConfirmPassword}
+                    onChange={(e) => setRegConfirmPassword(e.target.value)}
+                    required
+                    className="pr-11 border-steel-blue/50 focus-visible:ring-steel-blue"
+                  />
+                  <button
+                    type="button"
+                    data-inline-button="true"
+                    onClick={() => setShowRegConfirmPassword((prev) => !prev)}
+                    aria-label={showRegConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                    className="absolute inset-y-0 right-0 z-10 flex w-10 items-center justify-center rounded-r-md text-navy/80 hover:text-navy focus:outline-none focus-visible:ring-2 focus-visible:ring-steel-blue"
+                  >
+                    {showRegConfirmPassword ? <EyeOff className="h-4 w-4 shrink-0" /> : <Eye className="h-4 w-4 shrink-0" />}
+                  </button>
+                </div>
               </div>
               <Button
                 type="submit"
@@ -425,18 +464,17 @@ export default function SignInForm() {
                 <span className="w-full border-t border-slate-200" />
               </div>
               <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-background px-2 text-muted-foreground">Or continue with</span>
+                <span className="bg-card px-2 text-muted-foreground">Or continue with</span>
               </div>
             </div>
 
             <Button
               type="button"
-              variant="outline"
               onClick={handleGoogleSignIn}
               disabled={isGoogleLoading || isLoading || isRegistering || loading}
-              className="w-full h-10 border-steel-blue/40 text-navy hover:bg-light-gray font-medium"
+              className="w-full h-10 bg-steel-blue hover:bg-steel-blue/90 text-white font-medium"
             >
-              <LogIn className="mr-2 h-4 w-4 text-steel-blue" />
+              <LogIn className="mr-2 h-4 w-4" />
               {isGoogleLoading ? "Signing in with Google..." : "Sign in with Google"}
             </Button>
           </>

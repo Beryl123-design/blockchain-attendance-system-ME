@@ -74,6 +74,10 @@
   body {
     @apply bg-background text-foreground;
   }
+  input[type="password"]::-ms-reveal,
+  input[type="password"]::-ms-clear {
+    display: none;
+  }
 }
 
 /* Custom utility classes for the new color scheme */
@@ -117,9 +121,9 @@
     overflow-x: auto;
   }
 
-  /* Improve touch targets for mobile */
-  button,
-  [role="button"],
+  /* Improve touch targets for mobile without breaking inline input icons */
+  button:not([data-inline-button]),
+  [role="button"]:not([data-inline-button]),
   .button,
   select,
   input[type="checkbox"],

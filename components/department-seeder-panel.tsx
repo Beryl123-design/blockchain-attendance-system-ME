@@ -318,15 +318,16 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
                       value={defaultPassword}
                       onChange={(e) => setDefaultPassword(e.target.value)}
                       disabled={isSeeding}
-                      className="pr-10 font-mono"
+                      className="pr-11 font-mono"
                     />
                     <button
                       type="button"
+                      data-inline-button="true"
                       onClick={() => setShowPassword((prev) => !prev)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      className="absolute inset-y-0 right-0 z-10 flex w-10 items-center justify-center text-navy/80 hover:text-navy"
                       aria-label={showPassword ? "Hide password" : "Show password"}
                     >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      {showPassword ? <EyeOff className="h-4 w-4 shrink-0" /> : <Eye className="h-4 w-4 shrink-0" />}
                     </button>
                   </div>
                   <Button
