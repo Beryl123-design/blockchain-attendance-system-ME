@@ -347,9 +347,9 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
               <div className="space-y-3 rounded-lg border bg-slate-50 p-3.5">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <Label className="text-sm">Create login accounts for missing Department Heads</Label>
+                    <Label className="text-sm">Create login accounts for missing Executives, CISO &amp; Dept Heads</Label>
                     <p className="text-xs text-muted-foreground">
-                      Provisions real email/password sign-in for each newly created supervisor ({missingHeadsCount} missing)
+                      Provisions real email/password sign-in for each newly created leader ({missingExecutivesCount + missingHeadsCount} missing)
                     </p>
                   </div>
                   <Switch
@@ -416,24 +416,24 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
                   type="button"
                   onClick={() => void handleRunSeed()}
                   disabled={isSeeding || loading}
-                  className="bg-steel-blue hover:bg-steel-blue/90 text-white"
+                  className="bg-steel-blue hover:bg-steel-blue/90 text-white whitespace-normal h-auto py-2 text-left max-w-full"
                 >
                   {isSeeding ? (
                     <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Populating Departments...
+                      <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" />
+                      Populating Hierarchy &amp; Data...
                     </>
                   ) : (
                     <>
-                      <Sparkles className="mr-2 h-4 w-4" />
+                      <Sparkles className="mr-2 h-4 w-4 shrink-0" />
                       {missingExecutivesCount > 0 || missingHeadsCount > 0 || totalMissingEmployees > 0
-                        ? `Seed Missing Leaders (${missingExecutivesCount} Exec/CISO, ${missingHeadsCount} Heads, ${totalMissingEmployees} Staff) & Mock Data`
-                        : "Seed / Refresh Operational & Governance Mock Data"}
+                        ? `Seed Missing Accounts (${missingExecutivesCount} Exec/CISO · ${missingHeadsCount} Heads · ${totalMissingEmployees} Staff)`
+                        : "Refresh Operational & Governance Mock Data"}
                     </>
                   )}
                 </Button>
                 <Button type="button" variant="outline" size="sm" onClick={handleDownloadCsv} disabled={loading}>
-                  <Download className="mr-1.5 h-4 w-4" />
+                  <Download className="mr-1.5 h-4 w-4 shrink-0" />
                   Export Leadership &amp; CISO Logins CSV
                 </Button>
               </div>
