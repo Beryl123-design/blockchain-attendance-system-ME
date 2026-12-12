@@ -90,13 +90,7 @@ export function ExecutiveDashboard() {
     () => (isMD ? [] : getSupervisedDepartmentsForDirector(directorUnit)),
     [isMD, directorUnit],
   )
-  const [selectedComplianceDept, setSelectedComplianceDept] = useState<string>("")
-
-  useEffect(() => {
-    if (!isMD && supervisedDepts.length > 0 && !selectedComplianceDept) {
-      setSelectedComplianceDept(supervisedDepts[0])
-    }
-  }, [isMD, supervisedDepts, selectedComplianceDept])
+  const [selectedComplianceDept, setSelectedComplianceDept] = useState<string>("all")
 
   const hasFieldOpsDept = useMemo(
     () => supervisedDepts.some((d) => supportsWorkOrders(d)),
@@ -886,25 +880,33 @@ export function ExecutiveDashboard() {
                     </p>
                   </div>
                   <Select value={selectedComplianceDept} onValueChange={setSelectedComplianceDept}>
-                    <SelectTrigger className="w-[260px]">
+                    <SelectTrigger className="w-[280px]">
                       <SelectValue placeholder="Select department" />
                     </SelectTrigger>
                     <SelectContent>
-                      {supervisedDepts.map((dept) => (
-                        <SelectItem key={dept} value={dept}>
-                          {dept}
-                        </SelectItem>
-                      ))}
+                      <SelectItem value="all">
+                        All Departments ({openComplianceCount > 0 ? `${openComplianceCount} active` : `${supervisedDepts.length} units`})
+                      </SelectItem>
+                      {supervisedDepts.map((dept) => {
+                        const deptActiveCount = auditExceptions.filter(
+                          (ex) => ex.status !== "closed" && departmentsMatch(ex.targetDepartment, dept),
+                        ).length
+                        return (
+                          <SelectItem key={dept} value={dept}>
+                            {deptActiveCount > 0 ? `${dept} (${deptActiveCount})` : dept}
+                          </SelectItem>
+                        )
+                      })}
                     </SelectContent>
                   </Select>
                 </div>
-                {selectedComplianceDept && (
-                  <AuditExceptionsPanel
-                    mode="department"
-                    department={selectedComplianceDept}
-                    onChanged={loadData}
-                  />
-                )}
+                <AuditExceptionsPanel
+                  mode="department"
+                  department={selectedComplianceDept === "all" ? undefined : selectedComplianceDept}
+                  departments={selectedComplianceDept === "all" ? supervisedDepts : undefined}
+                  scopeLabel={selectedComplianceDept === "all" ? `All Departments (${directorUnit.replace(/^Directorate of /, "")})` : undefined}
+                  onChanged={loadData}
+                />
               </div>
             )
           )}

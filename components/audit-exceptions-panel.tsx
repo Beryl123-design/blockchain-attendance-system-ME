@@ -47,6 +47,8 @@ import { ECG_DEPARTMENTS, departmentsMatch, normalizeDepartmentName } from "@/li
 interface AuditExceptionsPanelProps {
   mode: "auditor" | "department" | "admin"
   department?: string
+  departments?: string[]
+  scopeLabel?: string
   onChanged?: () => void
 }
 
@@ -75,7 +77,13 @@ const STATUS_META: Record<AuditExceptionStatus, { label: string; badgeClass: str
   closed: { label: "Closed", badgeClass: "bg-slate-200 text-slate-800 border-slate-300" },
 }
 
-export function AuditExceptionsPanel({ mode, department, onChanged }: AuditExceptionsPanelProps) {
+export function AuditExceptionsPanel({
+  mode,
+  department,
+  departments,
+  scopeLabel,
+  onChanged,
+}: AuditExceptionsPanelProps) {
   const { profile } = useAuth()
   const [exceptions, setExceptions] = useState<AuditExceptionRecord[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -107,17 +115,32 @@ export function AuditExceptionsPanel({ mode, department, onChanged }: AuditExcep
   const [isSigningOff, setIsSigningOff] = useState(false)
 
   const canIssueAndSignOff = mode === "auditor" || mode === "admin"
-  const deptScope = useMemo(
-    () => (mode === "department" ? normalizeDepartmentName(department || profile?.department) : ""),
-    [mode, department, profile?.department],
-  )
+  const deptScopeList = useMemo(() => {
+    if (mode !== "department") return [] as string[]
+    if (departments && departments.length > 0) {
+      return departments.map((d) => normalizeDepartmentName(d)).filter(Boolean)
+    }
+    const single = normalizeDepartmentName(department || profile?.department)
+    return single ? [single] : []
+  }, [mode, department, departments, profile?.department])
+
+  const displayScope = useMemo(() => {
+    if (mode !== "department") return ""
+    if (scopeLabel) return scopeLabel
+    if (deptScopeList.length === 1) return deptScopeList[0]
+    if (deptScopeList.length > 1) return "All Departments"
+    return "Department"
+  }, [mode, scopeLabel, deptScopeList])
 
   const loadData = useCallback(async () => {
     if (!profile) return
     setIsLoading(true)
     try {
       const all = await getAuditExceptions()
-      const scoped = deptScope ? all.filter((e) => departmentsMatch(e.targetDepartment, deptScope)) : all
+      const scoped =
+        deptScopeList.length > 0
+          ? all.filter((e) => deptScopeList.some((d) => departmentsMatch(e.targetDepartment, d)))
+          : all
       setExceptions(scoped)
     } catch (error) {
       toast({
@@ -128,7 +151,7 @@ export function AuditExceptionsPanel({ mode, department, onChanged }: AuditExcep
     } finally {
       setIsLoading(false)
     }
-  }, [profile, deptScope])
+  }, [profile, deptScopeList])
 
   useEffect(() => {
     void loadData()
@@ -371,7 +394,7 @@ export function AuditExceptionsPanel({ mode, department, onChanged }: AuditExcep
           <CardContent>
             <div className="text-2xl font-bold text-steel-blue">{counts.total}</div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {deptScope ? `${deptScope} register` : "ECG-wide exception log"}
+              {displayScope ? `${displayScope} register` : "ECG-wide exception log"}
             </p>
           </CardContent>
         </Card>
@@ -384,12 +407,14 @@ export function AuditExceptionsPanel({ mode, department, onChanged }: AuditExcep
               <FileWarning className="h-5 w-5 text-steel-blue" />
               {canIssueAndSignOff
                 ? "Internal Audit Exception Reports & Compliance Sign-Off"
-                : `${deptScope || "Department"} Audit Findings & Remediation`}
+                : `${displayScope || "Department"} Audit Findings & Remediation`}
             </CardTitle>
             <CardDescription>
               {canIssueAndSignOff
                 ? "Issue formal audit exception findings, review departmental remediation responses, and record compliance sign-off"
-                : "Respond to formal Internal Audit findings assigned to your department with documented remediation"}
+                : deptScopeList.length > 1
+                  ? "View and respond to formal Internal Audit findings assigned across all departments in your directorate"
+                  : "Respond to formal Internal Audit findings assigned to your department with documented remediation"}
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -449,8 +474,8 @@ export function AuditExceptionsPanel({ mode, department, onChanged }: AuditExcep
             </div>
           ) : filtered.length === 0 ? (
             <div className="rounded-lg border border-dashed py-12 text-center text-sm text-muted-foreground">
-              {deptScope
-                ? `No audit exceptions are assigned to ${deptScope} for this filter.`
+              {displayScope
+                ? `No audit exceptions are assigned to ${displayScope} for this filter.`
                 : "No formal audit exception reports recorded yet."}
             </div>
           ) : (
