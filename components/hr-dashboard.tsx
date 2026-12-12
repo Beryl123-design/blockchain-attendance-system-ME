@@ -41,7 +41,6 @@ import { AttendanceHistory } from "@/components/attendance-history"
 import { UserProfile } from "@/components/user-profile"
 import { IssuesList } from "@/components/issues-list"
 import { NotificationsPanel } from "@/components/notifications-panel"
-import { PWAInstallButton } from "@/components/pwa-install-button"
 import { CybersecurityAwareness } from "@/components/cybersecurity-awareness"
 import { OfficeRequisitionsPanel, ShiftRosterPanel } from "@/components/office-operations-panel"
 import { AuditExceptionsPanel } from "@/components/audit-exceptions-panel"
@@ -256,8 +255,7 @@ export function HRDashboard() {
             </h1>
             <p className="text-sm text-muted-foreground">Workforce records, payroll, and leave administration</p>
           </div>
-          <div className="flex items-center space-x-2 sm:space-x-3">
-            <PWAInstallButton variant="header" />
+          <div className="flex items-center space-x-3">
             <Button variant="outline" size="sm" onClick={loadData} disabled={isRefreshing}>
               <RefreshCw className={`h-4 w-4 mr-2 ${isRefreshing ? "animate-spin" : ""}`} />
               Refresh

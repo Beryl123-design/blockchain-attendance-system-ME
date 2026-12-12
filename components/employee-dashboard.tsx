@@ -39,7 +39,6 @@ import { UserProfile } from "@/components/user-profile"
 import { EmployeeAnalytics } from "@/components/employee-analytics"
 import { CybersecurityAwareness } from "@/components/cybersecurity-awareness"
 import { NotificationsPanel } from "@/components/notifications-panel"
-import { PWAInstallButton } from "@/components/pwa-install-button"
 import { WorkOrdersPanel } from "@/components/work-orders-panel"
 import { ExpenseClaimsPanel } from "@/components/expense-claims-panel"
 import { SafetyChecklistsPanel } from "@/components/safety-checklists-panel"
@@ -328,8 +327,7 @@ export function EmployeeDashboard() {
             </h1>
             <p className="text-sm text-muted-foreground">Welcome back, {userName}</p>
           </div>
-          <div className="flex items-center space-x-2 sm:space-x-3">
-            <PWAInstallButton variant="header" />
+          <div className="flex items-center space-x-3">
             <Button variant="outline" size="sm" onClick={loadData} disabled={isLoading}>
               <RefreshCw className={`h-4 w-4 mr-2 ${isLoading ? "animate-spin" : ""}`} />
               Refresh

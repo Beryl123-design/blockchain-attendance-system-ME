@@ -56,7 +56,6 @@ import { UserProfile } from "@/components/user-profile"
 import { TimeTracking } from "@/components/time-tracking"
 import { AttendanceHistory } from "@/components/attendance-history"
 import { NotificationsPanel } from "@/components/notifications-panel"
-import { PWAInstallButton } from "@/components/pwa-install-button"
 import { BlockchainLedgerCard } from "@/components/blockchain-ledger-card"
 import { WorkOrdersPanel } from "@/components/work-orders-panel"
 import { ExpenseClaimsPanel } from "@/components/expense-claims-panel"
@@ -439,8 +438,7 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
             </h1>
             <p className="text-sm text-muted-foreground">Live workforce management and cryptographic attendance records</p>
           </div>
-          <div className="flex items-center space-x-2 sm:space-x-3">
-            <PWAInstallButton variant="header" />
+          <div className="flex items-center space-x-3">
             <Button variant="outline" size="sm" onClick={loadDashboardData} disabled={isRefreshing}>
               <RefreshCw className={`h-4 w-4 mr-2 ${isRefreshing ? "animate-spin" : ""}`} />
               Refresh
