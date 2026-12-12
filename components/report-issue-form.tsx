@@ -2,7 +2,7 @@
 
 import type React from "react"
 import { useState } from "react"
-import { AlertCircle, ShieldAlert, Building2, Wrench } from "lucide-react"
+import { AlertCircle, ShieldAlert, Building2, Wrench, Shield, Crown, Briefcase } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -19,12 +19,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "@/components/ui/use-toast"
 import { createIssue, createAuditLog, type IssueRoutingTarget } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
-import { normalizeDepartmentName } from "@/lib/departments"
+import { getDirectorateForDepartment, normalizeDepartmentName } from "@/lib/departments"
 
 interface IssueOption {
   value: string
   label: string
-  routingTarget: IssueRoutingTarget
+  baseTarget: "department" | "hse" | "admin" | "ciso"
   defaultPriority: "low" | "medium" | "high"
 }
 
@@ -32,55 +32,73 @@ const ISSUE_OPTIONS: IssueOption[] = [
   {
     value: "operational",
     label: "Operational Support",
-    routingTarget: "department",
+    baseTarget: "department",
     defaultPriority: "medium",
   },
   {
     value: "missing",
     label: "Missing Attendance Record",
-    routingTarget: "department",
+    baseTarget: "department",
     defaultPriority: "medium",
   },
   {
     value: "roster",
     label: "Shift / Roster Discrepancy",
-    routingTarget: "department",
+    baseTarget: "department",
     defaultPriority: "medium",
   },
   {
     value: "safety",
     label: "Safety Hazard / Incident",
-    routingTarget: "hse",
+    baseTarget: "hse",
+    defaultPriority: "high",
+  },
+  {
+    value: "unauthorized-access",
+    label: "Unauthorized Access / Suspicious Activity",
+    baseTarget: "ciso",
+    defaultPriority: "high",
+  },
+  {
+    value: "gps-spoofing",
+    label: "GPS Spoofing / Attendance Tampering",
+    baseTarget: "ciso",
+    defaultPriority: "high",
+  },
+  {
+    value: "phishing-vuln",
+    label: "Phishing / Security Vulnerability",
+    baseTarget: "ciso",
     defaultPriority: "high",
   },
   {
     value: "check-in",
     label: "Check-in System Error",
-    routingTarget: "admin",
+    baseTarget: "admin",
     defaultPriority: "high",
   },
   {
     value: "blockchain",
     label: "Blockchain Verification Failed",
-    routingTarget: "admin",
+    baseTarget: "admin",
     defaultPriority: "high",
   },
   {
     value: "location",
     label: "Location Verification Error",
-    routingTarget: "admin",
+    baseTarget: "admin",
     defaultPriority: "medium",
   },
   {
     value: "network",
     label: "System Access / Network Issue",
-    routingTarget: "admin",
+    baseTarget: "admin",
     defaultPriority: "high",
   },
   {
     value: "other",
-    label: "Other Departmental Issue",
-    routingTarget: "department",
+    label: "Other Operational / Governance Issue",
+    baseTarget: "department",
     defaultPriority: "low",
   },
 ]
@@ -99,17 +117,72 @@ export function ReportIssueForm({ onSubmitted }: ReportIssueFormProps = {}) {
   })
 
   const userDepartment = normalizeDepartmentName(profile?.department) || "General"
+  const reporterRole = profile?.role || "employee"
   const selectedOption = ISSUE_OPTIONS.find((opt) => opt.value === formData.issueType) || null
 
+  const resolveRoutingTarget = (opt: IssueOption): IssueRoutingTarget => {
+    if (opt.baseTarget === "ciso") {
+      // If the CISO themselves reports a security governance escalation, route to Managing Director
+      return reporterRole === "ciso" ? "md" : "ciso"
+    }
+    if (opt.baseTarget === "hse") {
+      // If HSE Head reports an executive safety escalation, route upward to Technical Directorate
+      if (reporterRole === "supervisor" && userDepartment === "Health, Safety & Environment (HSE)") {
+        return "director"
+      }
+      return "hse"
+    }
+    if (opt.baseTarget === "admin") {
+      // System Admin escalates technical/platform blockers to their Directorate Head
+      if (reporterRole === "admin") return "director"
+      return "admin"
+    }
+    // Departmental / Operational issue — route upward along reporting hierarchy
+    if (reporterRole === "director" || reporterRole === "ciso" || reporterRole === "md") {
+      return "md"
+    }
+    if (reporterRole === "supervisor" || reporterRole === "hr" || reporterRole === "admin") {
+      return userDepartment === "Internal Audit" ? "md" : "director"
+    }
+    return "department"
+  }
+
+  const effectiveTarget: IssueRoutingTarget | null = selectedOption ? resolveRoutingTarget(selectedOption) : null
+
   const getRoutingLabel = (target: IssueRoutingTarget) => {
+    if (target === "ciso") return "Chief Information Security Officer (CISO)"
+    if (target === "md") return "Managing Director (Executive Management)"
+    if (target === "director") {
+      const dir = getDirectorateForDepartment(userDepartment)
+      return dir.replace(/^Directorate of /, "Director of ")
+    }
     if (target === "hse") return "HSE Department Head"
     if (target === "admin") return "System Administrator / IT"
     return `${userDepartment} Department Head`
   }
 
+  const getRoutingExplanation = (target: IssueRoutingTarget) => {
+    if (target === "ciso") {
+      return "Handled independently by the CISO Office (separate from System Admin / IT) and logged for security audit."
+    }
+    if (target === "md") {
+      return "Routed directly to the Managing Director's executive queue and recorded in the governance audit trail."
+    }
+    if (target === "director") {
+      return `Routed upward to your Directorate Head (${getDirectorateForDepartment(userDepartment)}) for leadership resolution.`
+    }
+    if (target === "admin") {
+      return "Handled directly by System Administration / IT."
+    }
+    if (target === "hse") {
+      return `Handled by HSE leadership and visible to ${userDepartment} Head. Logged in the system audit trail.`
+    }
+    return "Handled by your Department Head and recorded in the System Admin audit log for reference."
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!selectedOption || !formData.description.trim()) {
+    if (!selectedOption || !effectiveTarget || !formData.description.trim()) {
       toast({
         title: "Missing Details",
         description: "Please select an issue type and describe the problem.",
@@ -127,14 +200,14 @@ export function ReportIssueForm({ onSubmitted }: ReportIssueFormProps = {}) {
         priority: selectedOption.defaultPriority,
         reporterName: profile?.name,
         department: userDepartment,
-        routingTarget: selectedOption.routingTarget,
+        routingTarget: effectiveTarget,
       })
 
-      const routedTo = getRoutingLabel(selectedOption.routingTarget)
+      const routedTo = getRoutingLabel(effectiveTarget)
 
       await createAuditLog({
-        eventType: "Issue Reported",
-        description: `${profile?.name || "Employee"} (${userDepartment}) reported "${selectedOption.label}" — routed to ${routedTo}`,
+        eventType: effectiveTarget === "ciso" ? "Security Incident Reported" : "Issue Reported",
+        description: `${profile?.name || "Staff"} (${userDepartment}, ${reporterRole}) reported "${selectedOption.label}" — routed to ${routedTo}`,
         userRole: profile?.role,
         userName: profile?.name,
         userEmail: profile?.email,
@@ -142,7 +215,7 @@ export function ReportIssueForm({ onSubmitted }: ReportIssueFormProps = {}) {
 
       toast({
         title: "Issue Routed",
-        description: `Your report has been routed to ${routedTo} and logged for system audit.`,
+        description: `Your report has been routed to ${routedTo} and logged for audit.`,
       })
       setFormData({ issueType: "", description: "" })
       setOpen(false)
@@ -169,9 +242,9 @@ export function ReportIssueForm({ onSubmitted }: ReportIssueFormProps = {}) {
       <DialogContent>
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>Report an Issue</DialogTitle>
+            <DialogTitle>Report an Issue or Security Incident</DialogTitle>
             <DialogDescription>
-              Issues are automatically routed to your Department Head, HSE, or System Admin based on category.
+              Issues route automatically up your reporting chain (Department Head, Directorate Head, Managing Director, HSE, IT, or independent CISO).
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
@@ -194,32 +267,38 @@ export function ReportIssueForm({ onSubmitted }: ReportIssueFormProps = {}) {
               </Select>
             </div>
 
-            {selectedOption && (
+            {selectedOption && effectiveTarget && (
               <div
                 className={`rounded-md border px-3 py-2 text-xs flex items-start gap-2 ${
-                  selectedOption.routingTarget === "admin"
-                    ? "bg-blue-50 border-blue-200 text-steel-blue"
-                    : selectedOption.routingTarget === "hse"
-                      ? "bg-amber-50 border-amber-200 text-amber-900"
-                      : "bg-slate-50 border-slate-200 text-slate-700"
+                  effectiveTarget === "ciso"
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+                    : effectiveTarget === "md"
+                      ? "bg-indigo-50 border-indigo-200 text-indigo-950"
+                      : effectiveTarget === "director"
+                        ? "bg-blue-50 border-blue-200 text-navy"
+                        : effectiveTarget === "admin"
+                          ? "bg-sky-50 border-sky-200 text-steel-blue"
+                          : effectiveTarget === "hse"
+                            ? "bg-amber-50 border-amber-200 text-amber-900"
+                            : "bg-slate-50 border-slate-200 text-slate-700"
                 }`}
               >
-                {selectedOption.routingTarget === "admin" ? (
+                {effectiveTarget === "ciso" ? (
+                  <Shield className="h-4 w-4 shrink-0 mt-0.5 text-emerald-700" />
+                ) : effectiveTarget === "md" ? (
+                  <Crown className="h-4 w-4 shrink-0 mt-0.5 text-indigo-700" />
+                ) : effectiveTarget === "director" ? (
+                  <Briefcase className="h-4 w-4 shrink-0 mt-0.5 text-steel-blue" />
+                ) : effectiveTarget === "admin" ? (
                   <Wrench className="h-4 w-4 shrink-0 mt-0.5" />
-                ) : selectedOption.routingTarget === "hse" ? (
+                ) : effectiveTarget === "hse" ? (
                   <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
                 ) : (
                   <Building2 className="h-4 w-4 shrink-0 mt-0.5" />
                 )}
                 <div>
-                  <p className="font-medium">Routed to: {getRoutingLabel(selectedOption.routingTarget)}</p>
-                  <p className="opacity-85 mt-0.5">
-                    {selectedOption.routingTarget === "admin"
-                      ? "Handled directly by System Administration / IT."
-                      : selectedOption.routingTarget === "hse"
-                        ? `Handled by HSE leadership and visible to ${userDepartment} Head. Logged in the system audit trail.`
-                        : "Handled by your Department Head and recorded in the System Admin audit log for reference."}
-                  </p>
+                  <p className="font-medium">Routed to: {getRoutingLabel(effectiveTarget)}</p>
+                  <p className="opacity-85 mt-0.5">{getRoutingExplanation(effectiveTarget)}</p>
                 </div>
               </div>
             )}
@@ -228,7 +307,7 @@ export function ReportIssueForm({ onSubmitted }: ReportIssueFormProps = {}) {
               <Label htmlFor="description">Description</Label>
               <Textarea
                 id="description"
-                placeholder="Please describe the issue in detail..."
+                placeholder="Please describe the issue or security incident in detail..."
                 value={formData.description}
                 onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
                 className="min-h-[100px]"

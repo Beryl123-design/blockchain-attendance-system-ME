@@ -1,6 +1,6 @@
 /**
- * Canonical Electricity Company of Ghana (ECG) departments, context-aware role rules,
- * and department-tailored leadership dashboard configurations.
+ * Canonical Electricity Company of Ghana (ECG) departments, executive directorates,
+ * independent CISO security governance, context-aware role rules, and dashboard profiles.
  */
 export const ECG_DEPARTMENTS = [
   "Engineering",
@@ -20,8 +20,48 @@ export const ECG_DEPARTMENTS = [
   "Internal Audit",
 ] as const
 
+export const ECG_EXECUTIVE_UNITS = [
+  "Executive Management",
+  "Information Security (CISO Office)",
+  "Directorate of Technical & Grid Operations",
+  "Directorate of Commercial & Customer Operations",
+  "Directorate of Finance & Supply Chain",
+  "Directorate of Corporate Services & Technology",
+] as const
+
+export const ECG_ALL_ORG_UNITS = [...ECG_DEPARTMENTS, ...ECG_EXECUTIVE_UNITS] as const
+
 export type ECGDepartment = (typeof ECG_DEPARTMENTS)[number]
-export type UserRole = "employee" | "supervisor" | "hr" | "admin"
+export type ECGExecutiveUnit = (typeof ECG_EXECUTIVE_UNITS)[number]
+export type ECGOrgUnit = (typeof ECG_ALL_ORG_UNITS)[number]
+export type UserRole = "employee" | "supervisor" | "hr" | "director" | "ciso" | "md" | "admin"
+
+export const DIRECTORATE_DEPARTMENTS_MAP: Record<string, readonly ECGDepartment[]> = {
+  "Directorate of Technical & Grid Operations": [
+    "Engineering",
+    "Operations",
+    "Distribution",
+    "Technical Services",
+    "Health, Safety & Environment (HSE)",
+  ],
+  "Directorate of Commercial & Customer Operations": [
+    "Metering",
+    "Customer Service",
+    "Commercial",
+  ],
+  "Directorate of Finance & Supply Chain": [
+    "Finance",
+    "Procurement",
+  ],
+  "Directorate of Corporate Services & Technology": [
+    "Information Technology (IT)",
+    "Human Resources",
+    "Legal",
+    "Administration",
+  ],
+}
+
+export const DIRECTORATE_UNITS = Object.keys(DIRECTORATE_DEPARTMENTS_MAP) as readonly string[]
 
 export type DepartmentDashboardKind =
   | "field_ops"
@@ -64,7 +104,7 @@ export interface RoleOption {
   helper?: string
 }
 
-const DEPARTMENT_ALIASES: Record<string, ECGDepartment> = {
+const DEPARTMENT_ALIASES: Record<string, ECGOrgUnit> = {
   engineering: "Engineering",
   "electrical engineering": "Engineering",
   "mechanical engineering": "Engineering",
@@ -93,9 +133,24 @@ const DEPARTMENT_ALIASES: Record<string, ECGDepartment> = {
   "health, safety & environment (hse)": "Health, Safety & Environment (HSE)",
   "internal audit": "Internal Audit",
   audit: "Internal Audit",
+  "executive management": "Executive Management",
+  executive: "Executive Management",
+  "managing director": "Executive Management",
+  "ciso office": "Information Security (CISO Office)",
+  "information security": "Information Security (CISO Office)",
+  "information security (ciso office)": "Information Security (CISO Office)",
+  cybersecurity: "Information Security (CISO Office)",
+  "directorate of technical & grid operations": "Directorate of Technical & Grid Operations",
+  "technical & grid operations": "Directorate of Technical & Grid Operations",
+  "directorate of commercial & customer operations": "Directorate of Commercial & Customer Operations",
+  "commercial & customer operations": "Directorate of Commercial & Customer Operations",
+  "directorate of finance & supply chain": "Directorate of Finance & Supply Chain",
+  "finance & supply chain": "Directorate of Finance & Supply Chain",
+  "directorate of corporate services & technology": "Directorate of Corporate Services & Technology",
+  "corporate services & technology": "Directorate of Corporate Services & Technology",
 }
 
-const DEPARTMENT_JOB_TITLE_PLACEHOLDERS: Record<ECGDepartment, string> = {
+const DEPARTMENT_JOB_TITLE_PLACEHOLDERS: Record<string, string> = {
   Engineering: "e.g., Electrical Engineer",
   Operations: "e.g., Grid Operations Officer",
   Distribution: "e.g., Distribution Line Supervisor",
@@ -111,6 +166,12 @@ const DEPARTMENT_JOB_TITLE_PLACEHOLDERS: Record<ECGDepartment, string> = {
   Administration: "e.g., Administrative Officer",
   "Health, Safety & Environment (HSE)": "e.g., Safety & Compliance Officer",
   "Internal Audit": "e.g., Internal Auditor",
+  "Executive Management": "e.g., Managing Director",
+  "Information Security (CISO Office)": "e.g., Chief Information Security Officer",
+  "Directorate of Technical & Grid Operations": "e.g., Director, Technical & Grid Operations",
+  "Directorate of Commercial & Customer Operations": "e.g., Director, Commercial & Customer Operations",
+  "Directorate of Finance & Supply Chain": "e.g., Director, Finance & Supply Chain",
+  "Directorate of Corporate Services & Technology": "e.g., Director, Corporate Services & Technology",
 }
 
 const FIELD_OPS_DEPARTMENTS = new Set<string>([
@@ -156,32 +217,119 @@ export function isUnassignedDepartment(dept: string | null | undefined): boolean
   return !norm || norm === "general"
 }
 
-export function getDepartmentOptions(currentValue?: string | null): string[] {
+export function getDirectorateForDepartment(department: string | null | undefined): string {
+  const norm = normalizeDepartmentName(department)
+  if (!norm) return "Executive Management"
+  if (norm === "Internal Audit" || norm === "Information Security (CISO Office)" || norm === "Executive Management") {
+    return "Executive Management"
+  }
+  if (norm in DIRECTORATE_DEPARTMENTS_MAP) {
+    return "Executive Management"
+  }
+  for (const [directorate, depts] of Object.entries(DIRECTORATE_DEPARTMENTS_MAP)) {
+    if ((depts as readonly string[]).includes(norm)) {
+      return directorate
+    }
+  }
+  return "Executive Management"
+}
+
+export function getSupervisedDepartmentsForDirector(directorUnit: string | null | undefined): ECGDepartment[] {
+  const norm = normalizeDepartmentName(directorUnit)
+  const list = DIRECTORATE_DEPARTMENTS_MAP[norm]
+  return list ? [...list] : []
+}
+
+export function getReportingSuperiorLabel(
+  role: UserRole | string | null | undefined,
+  department: string | null | undefined,
+): string {
+  const norm = normalizeDepartmentName(department) || "General"
+  switch (role) {
+    case "md":
+      return "ECG Board of Directors"
+    case "ciso":
+      return "Managing Director (Independent of IT)"
+    case "director":
+      return "Managing Director"
+    case "admin":
+      return "Director of Corporate Services & Technology (Operational) · CISO (Security)"
+    case "supervisor":
+    case "hr": {
+      if (norm === "Internal Audit") return "Managing Director (Audit Independence)"
+      return getDirectorateForDepartment(norm).replace(/^Directorate of /, "Director of ")
+    }
+    default:
+      return `${norm} Department Head`
+  }
+}
+
+export function getDepartmentOptions(currentValue?: string | null, includeExecutiveUnits = true): string[] {
+  const base: readonly string[] = includeExecutiveUnits ? ECG_ALL_ORG_UNITS : ECG_DEPARTMENTS
   const normalized = normalizeDepartmentName(currentValue)
   if (
     normalized &&
     normalized.toLowerCase() !== "general" &&
-    !(ECG_DEPARTMENTS as readonly string[]).includes(normalized)
+    !base.includes(normalized)
   ) {
-    return [...ECG_DEPARTMENTS, normalized]
+    return [...base, normalized]
   }
-  return [...ECG_DEPARTMENTS]
+  return [...base]
 }
 
 export function getJobTitlePlaceholder(department: string | null | undefined): string {
-  const normalized = normalizeDepartmentName(department) as ECGDepartment
+  const normalized = normalizeDepartmentName(department)
   return DEPARTMENT_JOB_TITLE_PLACEHOLDERS[normalized] || "e.g., Staff Officer"
 }
 
 /**
- * Context-aware role choices for a given ECG department so conflicting pairs
- * (like Finance + HR Officer or Engineering + System Administrator) cannot be created.
+ * Context-aware role choices for a given ECG department or executive unit so conflicting pairs
+ * (like Finance + HR Officer, or IT + CISO) cannot be created.
  */
 export function getAvailableRolesForDepartment(
   department: string | null | undefined,
   actorIsAdmin: boolean,
 ): RoleOption[] {
   const normalized = normalizeDepartmentName(department)
+
+  if (normalized === "Executive Management") {
+    return actorIsAdmin
+      ? [
+          {
+            value: "md",
+            label: "Managing Director",
+            helper: "Top executive portal overseeing all 4 Directorates, CISO, and Internal Audit",
+          },
+        ]
+      : [{ value: "employee", label: "Executive Support Staff", helper: "Standard staff portal" }]
+  }
+
+  if (normalized === "Information Security (CISO Office)") {
+    const opts: RoleOption[] = [
+      { value: "employee", label: "Security Analyst", helper: "Standard staff attendance portal" },
+    ]
+    if (actorIsAdmin) {
+      opts.unshift({
+        value: "ciso",
+        label: "Chief Information Security Officer (CISO)",
+        helper: "Independent cybersecurity governance, Admin activity audit, and blockchain integrity",
+      })
+    }
+    return opts
+  }
+
+  if (normalized in DIRECTORATE_DEPARTMENTS_MAP) {
+    return actorIsAdmin
+      ? [
+          {
+            value: "director",
+            label: "Directorate Head (Director)",
+            helper: `Oversees ${DIRECTORATE_DEPARTMENTS_MAP[normalized].join(", ")}`,
+          },
+        ]
+      : [{ value: "employee", label: "Directorate Support Staff", helper: "Standard staff portal" }]
+  }
+
   const options: RoleOption[] = [
     { value: "employee", label: "Employee", helper: "Standard staff attendance portal" },
     {
@@ -206,7 +354,7 @@ export function getAvailableRolesForDepartment(
     options.push({
       value: "admin",
       label: "System Administrator",
-      helper: "Full platform, RBAC, and blockchain administration (IT only)",
+      helper: "Platform operations & user administration (reports to Corporate Services Director; audited by CISO)",
     })
   }
 
@@ -225,7 +373,7 @@ export function resolveRoleForDepartment(
   if (allowed.some((opt) => opt.value === currentRole)) {
     return currentRole
   }
-  return "employee"
+  return allowed[0]?.value || "employee"
 }
 
 /**
@@ -239,7 +387,15 @@ export function normalizeUserRoleAndDepartment(
   const rawDept = (department || "").trim()
   let nextDept = normalizeDepartmentName(rawDept)
 
-  if (role === "admin") {
+  if (role === "md") {
+    nextDept = "Executive Management"
+  } else if (role === "ciso") {
+    nextDept = "Information Security (CISO Office)"
+  } else if (role === "director") {
+    if (!(nextDept in DIRECTORATE_DEPARTMENTS_MAP)) {
+      nextDept = "Directorate of Technical & Grid Operations"
+    }
+  } else if (role === "admin") {
     if (!nextDept || nextDept.toLowerCase() === "general" || nextDept === "Administration") {
       nextDept = "Information Technology (IT)"
     }
@@ -263,8 +419,18 @@ export function isEffectiveHR(role: string | null | undefined, department: strin
   return role === "supervisor" && departmentsMatch(department, "Human Resources")
 }
 
+export function isExecutiveRole(role: string | null | undefined): boolean {
+  return role === "md" || role === "ciso" || role === "director"
+}
+
 export function formatRoleLabel(role: string | null | undefined, department?: string | null): string {
   switch (role) {
+    case "md":
+      return "Managing Director"
+    case "ciso":
+      return "Chief Information Security Officer (CISO)"
+    case "director":
+      return "Directorate Head"
     case "admin":
       return "System Administrator"
     case "hr":

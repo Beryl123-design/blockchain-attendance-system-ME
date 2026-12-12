@@ -25,6 +25,8 @@ import {
   UserCheck,
   Users,
   AlertTriangle,
+  Crown,
+  Shield,
 } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
 import { getUsers, type AppUser } from "@/lib/api-client"
@@ -32,6 +34,7 @@ import {
   DEFAULT_SEED_PASSWORD,
   ECG_SEED_ROSTER,
   analyzeDepartmentCoverage,
+  analyzeExecutiveCoverage,
   getSeedRosterGenderStats,
   seedDepartmentsAndMockData,
   type SeedProgress,
@@ -78,12 +81,14 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
     void loadUsers()
   }, [loadUsers])
 
+  const executiveCoverage = useMemo(() => analyzeExecutiveCoverage(users), [users])
   const coverage = useMemo(() => analyzeDepartmentCoverage(users), [users])
   const rosterStats = useMemo(() => getSeedRosterGenderStats(), [])
 
+  const coveredExecutivesCount = executiveCoverage.filter((e) => e.covered).length
+  const missingExecutivesCount = executiveCoverage.length - coveredExecutivesCount
   const coveredHeadsCount = coverage.filter((c) => c.hasSupervisor).length
   const missingHeadsCount = coverage.length - coveredHeadsCount
-  const fullTeamDeptsCount = coverage.filter((c) => c.employees.length >= 3).length
   const totalMissingEmployees = coverage.reduce((sum, c) => sum + c.missingEmployeeTemplates.length, 0)
 
   const supervisorDirectory = useMemo(() => {
@@ -117,17 +122,31 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
   }
 
   const handleDownloadCsv = () => {
-    const header = ["Department", "Supervisor Name", "Gender", "Job Title", "Email", "Login Status", "Demo Password"]
-    const rows = supervisorDirectory.map((r) => [
+    const header = ["Tier / Unit", "Leader Name", "Role", "Gender", "Job Title", "Email", "Login Status", "Demo Password"]
+    const execRows = executiveCoverage.map((ex) => {
+      const u = ex.existingUser
+      return [
+        ex.template.department,
+        u?.name || ex.template.name,
+        ex.template.role.toUpperCase(),
+        ex.template.gender,
+        u?.jobTitle || ex.template.jobTitle,
+        u?.email || ex.template.email,
+        u ? (!u.id.startsWith("usr_") ? "Active Login" : "Profile Only") : "Not Created Yet",
+        !u || u.email.endsWith("@ecggh-demo.com") ? defaultPassword : "(Custom Password)",
+      ]
+    })
+    const deptRows = supervisorDirectory.map((r) => [
       r.department,
       r.name,
+      "DEPT HEAD",
       r.gender || "Existing Custom",
       r.jobTitle,
       r.email,
       r.exists ? (r.hasLogin ? "Active Login" : "Profile Only") : "Not Created Yet",
       r.isDemoAccount ? defaultPassword : "(Custom Password)",
     ])
-    const csv = [header, ...rows]
+    const csv = [header, ...execRows, ...deptRows]
       .map((cols) => cols.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
       .join("\n")
 
@@ -135,7 +154,7 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
     const url = URL.createObjectURL(blob)
     const link = document.createElement("a")
     link.href = url
-    link.download = `ecg-department-supervisors-${new Date().toISOString().split("T")[0]}.csv`
+    link.download = `ecg-leadership-and-ciso-logins-${new Date().toISOString().split("T")[0]}.csv`
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
@@ -186,11 +205,12 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
         res.auditExceptionsCreated +
         res.requisitionsCreated +
         res.shiftRostersCreated +
-        res.payrollsCreated
+        res.payrollsCreated +
+        res.bulletinsCreated
 
       toast({
-        title: "Department Mockup Data Ready",
-        description: `Added ${res.supervisorsCreated} department head(s), ${res.employeesCreated} employee(s), and ${opsTotal} operational record(s).`,
+        title: "ECG Hierarchy & Mockup Data Ready",
+        description: `Added ${res.executivesCreated} executive/CISO account(s), ${res.supervisorsCreated} department head(s), ${res.employeesCreated} employee(s), and ${opsTotal} operational record(s).`,
       })
     } catch (error) {
       toast({
@@ -212,6 +232,22 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Executive Board &amp; CISO</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className={`text-2xl font-bold ${missingExecutivesCount > 0 ? "text-amber-600" : "text-emerald-600"}`}>
+              {coveredExecutivesCount} / {executiveCoverage.length}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {missingExecutivesCount > 0
+                ? `${missingExecutivesCount} executive/CISO role${missingExecutivesCount === 1 ? "" : "s"} queued`
+                : "MD, Independent CISO & 4 Directors active"}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Department Heads Covered</CardTitle>
           </CardHeader>
           <CardContent>
@@ -228,22 +264,6 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
 
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Departments with Full Teams</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-steel-blue">
-              {fullTeamDeptsCount} / {coverage.length}
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {totalMissingEmployees > 0
-                ? `${totalMissingEmployees} employee profile(s) queued to reach 3/dept`
-                : "Every department has 3+ staff"}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Gender Equality Blueprint</CardTitle>
           </CardHeader>
           <CardContent>
@@ -251,7 +271,7 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
               {rosterStats.female}F / {rosterStats.male}M
             </div>
             <p className="text-xs text-muted-foreground">
-              50% / 50% overall ({rosterStats.femaleHeads}F / {rosterStats.maleHeads}M heads · 2F / 2M per dept)
+              Exact 50/50 ({rosterStats.femaleExecutives}F/{rosterStats.maleExecutives}M Exec · {rosterStats.femaleHeads}F/{rosterStats.maleHeads}M Heads)
             </p>
           </CardContent>
         </Card>
@@ -406,15 +426,15 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
                   ) : (
                     <>
                       <Sparkles className="mr-2 h-4 w-4" />
-                      {missingHeadsCount > 0 || totalMissingEmployees > 0
-                        ? `Seed Missing Staff (${missingHeadsCount} Heads, ${totalMissingEmployees} Staff) & Mock Data`
-                        : "Seed / Refresh Operational Mock Data"}
+                      {missingExecutivesCount > 0 || missingHeadsCount > 0 || totalMissingEmployees > 0
+                        ? `Seed Missing Leaders (${missingExecutivesCount} Exec/CISO, ${missingHeadsCount} Heads, ${totalMissingEmployees} Staff) & Mock Data`
+                        : "Seed / Refresh Operational & Governance Mock Data"}
                     </>
                   )}
                 </Button>
                 <Button type="button" variant="outline" size="sm" onClick={handleDownloadCsv} disabled={loading}>
                   <Download className="mr-1.5 h-4 w-4" />
-                  Export Supervisor Logins CSV
+                  Export Leadership &amp; CISO Logins CSV
                 </Button>
               </div>
             </div>
@@ -436,17 +456,18 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
               <CheckCircle2 className="h-4 w-4 text-emerald-700" />
               <AlertDescription className="text-emerald-950 space-y-1.5">
                 <p className="font-semibold text-sm">
-                  Seed complete: +{lastResult.supervisorsCreated} department head(s), +{lastResult.employeesCreated} employee(s)
+                  Seed complete: +{lastResult.executivesCreated} executive/CISO, +{lastResult.supervisorsCreated} department head(s), +{lastResult.employeesCreated} employee(s)
                 </p>
                 <div className="flex flex-wrap gap-1.5 text-xs">
                   <Badge variant="outline" className="bg-white">Attendance: +{lastResult.attendanceCreated}</Badge>
                   <Badge variant="outline" className="bg-white">Work Orders: +{lastResult.workOrdersCreated}</Badge>
                   <Badge variant="outline" className="bg-white">Leaves: +{lastResult.leavesCreated}</Badge>
-                  <Badge variant="outline" className="bg-white">Issues: +{lastResult.issuesCreated}</Badge>
+                  <Badge variant="outline" className="bg-white">Issues/Security: +{lastResult.issuesCreated}</Badge>
                   <Badge variant="outline" className="bg-white">Claims: +{lastResult.claimsCreated}</Badge>
                   <Badge variant="outline" className="bg-white">HSE PPE: +{lastResult.safetyChecklistsCreated}</Badge>
                   <Badge variant="outline" className="bg-white">IT Requests: +{lastResult.itRequestsCreated}</Badge>
-                  <Badge variant="outline" className="bg-white">Audit Findings: +{lastResult.auditExceptionsCreated}</Badge>
+                  <Badge variant="outline" className="bg-white">Audit/Sec Findings: +{lastResult.auditExceptionsCreated}</Badge>
+                  <Badge variant="outline" className="bg-white">CISO Advisories: +{lastResult.bulletinsCreated}</Badge>
                   <Badge variant="outline" className="bg-white">Requisitions: +{lastResult.requisitionsCreated}</Badge>
                   <Badge variant="outline" className="bg-white">Shift Rosters: +{lastResult.shiftRostersCreated}</Badge>
                   {lastResult.skippedExisting > 0 && (
@@ -466,6 +487,116 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
               </AlertDescription>
             </Alert>
           )}
+        </CardContent>
+      </Card>
+
+      {/* Executive Board & Independent CISO Table */}
+      <Card className="border-emerald-200/80">
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <CardTitle className="text-navy flex items-center gap-2">
+              <Crown className="h-5 w-5 text-steel-blue" />
+              Executive Board, 4 Directorates &amp; Independent CISO ({coveredExecutivesCount} / {executiveCoverage.length})
+            </CardTitle>
+            <CardDescription>
+              Top organizational hierarchy: Managing Director, Independent CISO (audits System Admin), and 4 Directorate Heads overseeing all 15 departments
+            </CardDescription>
+          </div>
+          <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200">
+            <Shield className="h-3.5 w-3.5 mr-1" />
+            CISO Independent of IT
+          </Badge>
+        </CardHeader>
+        <CardContent>
+          <div className="rounded-md border overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Executive Unit</TableHead>
+                  <TableHead>Leader</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Sign-In Email</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Quick Copy</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {executiveCoverage.map((row) => {
+                  const u = row.existingUser
+                  const email = u?.email || row.template.email
+                  const name = u?.name || row.template.name
+                  const title = u?.jobTitle || row.template.jobTitle
+                  return (
+                    <TableRow key={row.template.email}>
+                      <TableCell className="font-medium text-navy">{row.template.department}</TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-medium text-sm">{name}</span>
+                          <Badge variant="outline" className="text-[10px] py-0">
+                            {row.template.gender === "Female" ? "F" : "M"}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground">{title}</p>
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant="outline"
+                          className={
+                            row.template.role === "ciso"
+                              ? "border-emerald-300 bg-emerald-50 text-emerald-800 text-xs"
+                              : row.template.role === "md"
+                                ? "border-indigo-300 bg-indigo-50 text-indigo-800 text-xs"
+                                : "border-blue-200 bg-blue-50 text-steel-blue text-xs"
+                          }
+                        >
+                          {row.template.role === "md"
+                            ? "Managing Director"
+                            : row.template.role === "ciso"
+                              ? "CISO"
+                              : "Director"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">{email}</TableCell>
+                      <TableCell>
+                        {row.covered ? (
+                          <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100">
+                            <UserCheck className="h-3 w-3 mr-1" />
+                            Active
+                          </Badge>
+                        ) : (
+                          <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">Planned (Click Seed)</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {row.covered ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void handleCopy(email, `${row.template.jobTitle} email`)}
+                          >
+                            {copiedEmail === email ? (
+                              <>
+                                <CheckCircle2 className="h-3.5 w-3.5 mr-1 text-emerald-600" />
+                                Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5 mr-1" />
+                                Email
+                              </>
+                            )}
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </div>
         </CardContent>
       </Card>
 

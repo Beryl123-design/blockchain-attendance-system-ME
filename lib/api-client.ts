@@ -50,7 +50,7 @@ export interface AppUser {
   uid: string
   name: string
   email: string
-  role: "employee" | "supervisor" | "hr" | "admin"
+  role: "employee" | "supervisor" | "hr" | "director" | "ciso" | "md" | "admin"
   department: string
   jobTitle: string
   status: "Active" | "Inactive"
@@ -168,7 +168,7 @@ export interface LeaveApplication {
   updatedAt?: string
 }
 
-export type IssueRoutingTarget = "department" | "hse" | "admin"
+export type IssueRoutingTarget = "department" | "hse" | "admin" | "ciso" | "director" | "md"
 
 export interface IssueRecord {
   id: string
@@ -191,9 +191,28 @@ export interface IssueRecord {
   updatedAt?: string
 }
 
-export function inferIssueRoutingTarget(issueType: string, department?: string): IssueRoutingTarget {
+export function inferIssueRoutingTarget(
+  issueType: string,
+  department?: string,
+  reporterRole?: AppUser["role"] | string,
+): IssueRoutingTarget {
   const type = (issueType || "").trim().toLowerCase()
-  if (type.includes("safety") || type.includes("hazard") || type.includes("ppe") || type.includes("incident")) {
+  const normDept = (department || "").trim().toLowerCase()
+
+  if (
+    type.includes("cyber") ||
+    type.includes("security") ||
+    type.includes("unauthorized") ||
+    type.includes("spoof") ||
+    type.includes("tamper") ||
+    type.includes("phishing") ||
+    type.includes("credential") ||
+    type.includes("breach") ||
+    type.includes("privilege")
+  ) {
+    return "ciso"
+  }
+  if (type.includes("safety") || type.includes("hazard") || type.includes("ppe")) {
     return "hse"
   }
   if (
@@ -207,8 +226,17 @@ export function inferIssueRoutingTarget(issueType: string, department?: string):
   ) {
     return "admin"
   }
-  if ((department || "").toLowerCase().includes("information technology") && type.includes("system")) {
+  if (normDept.includes("information technology") && type.includes("system")) {
     return "admin"
+  }
+
+  // Hierarchical upward routing when leaders themselves report operational issues
+  if (reporterRole === "director" || reporterRole === "ciso") {
+    return "md"
+  }
+  if (reporterRole === "supervisor" || reporterRole === "hr" || reporterRole === "admin") {
+    if (normDept.includes("internal audit")) return "md"
+    return "director"
   }
   return "department"
 }
@@ -488,7 +516,7 @@ async function expressFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 function normalizeUserDoc(id: string, data: Record<string, any>): AppUser {
   const created = toIsoString(data.createdAt)
-  const rawRole = (["employee", "supervisor", "hr", "admin"].includes(data.role)
+  const rawRole = (["employee", "supervisor", "hr", "director", "ciso", "md", "admin"].includes(data.role)
     ? data.role
     : "employee") as AppUser["role"]
   const aligned = normalizeUserRoleAndDepartment(rawRole, data.department)
@@ -609,7 +637,7 @@ export async function syncCurrentUserProfile(
             const batch = writeBatch(db)
             batch.update(ref, {
               name: (String(pre.name || existingData.name || displayName)).trim().slice(0, 120),
-              role: ["employee", "supervisor", "hr", "admin"].includes(pre.role) ? pre.role : existingData.role,
+              role: ["employee", "supervisor", "hr", "director", "ciso", "md", "admin"].includes(pre.role) ? pre.role : existingData.role,
               department: (String(pre.department || existingData.department || "General")).trim().slice(0, 80),
               jobTitle: (String(pre.jobTitle || existingData.jobTitle || "Staff")).trim().slice(0, 80),
               status: pre.status === "Inactive" ? "Inactive" : "Active",
@@ -630,7 +658,7 @@ export async function syncCurrentUserProfile(
           }
         }
         const existingData = existingSnap.data()
-        const existingRole = (["employee", "supervisor", "hr", "admin"].includes(existingData.role)
+        const existingRole = (["employee", "supervisor", "hr", "director", "ciso", "md", "admin"].includes(existingData.role)
           ? existingData.role
           : "employee") as AppUser["role"]
         const alignedExisting = normalizeUserRoleAndDepartment(existingRole, existingData.department)
@@ -651,7 +679,7 @@ export async function syncCurrentUserProfile(
           uid,
           email,
           name: (String(pre.name || displayName)).trim().slice(0, 120) || displayName,
-          role: (["employee", "supervisor", "hr", "admin"].includes(pre.role) ? pre.role : "employee") as AppUser["role"],
+          role: (["employee", "supervisor", "hr", "director", "ciso", "md", "admin"].includes(pre.role) ? pre.role : "employee") as AppUser["role"],
           department: (String(pre.department || "General")).trim().slice(0, 80) || "General",
           jobTitle: (String(pre.jobTitle || "Staff")).trim().slice(0, 80) || "Staff",
           status: pre.status === "Inactive" ? "Inactive" : "Active",
@@ -743,7 +771,9 @@ export async function getUsers(currentUser?: AppUser | null): Promise<AppUser[]>
 
   const path = "users"
   try {
-    const isPrivileged = currentUser ? ["admin", "hr", "supervisor"].includes(currentUser.role) : false
+    const isPrivileged = currentUser
+      ? ["admin", "hr", "supervisor", "director", "ciso", "md"].includes(currentUser.role)
+      : false
     const q = isPrivileged
       ? query(collection(getFirebaseDb(), path), orderBy("createdAt", "desc"), limit(250))
       : query(collection(getFirebaseDb(), path), where("uid", "==", uid), limit(1))
@@ -789,7 +819,7 @@ export async function createUser(userData: {
   const db = getFirebaseDb()
   const normalizedEmail = userData.email.trim().toLowerCase().slice(0, 200)
   const trimmedName = userData.name.trim().slice(0, 120)
-  const allowedRole = (["employee", "supervisor", "hr", "admin"].includes(userData.role)
+  const allowedRole = (["employee", "supervisor", "hr", "director", "ciso", "md", "admin"].includes(userData.role)
     ? userData.role
     : "employee") as AppUser["role"]
   const alignedCreate = normalizeUserRoleAndDepartment(
@@ -909,7 +939,10 @@ export async function updateUser(
     cleanUpdates.department = (normalizeDepartmentName(updates.department) || updates.department.trim()).slice(0, 80)
   }
   if (updates.jobTitle !== undefined) cleanUpdates.jobTitle = updates.jobTitle.trim().slice(0, 80)
-  if (updates.role !== undefined && ["employee", "supervisor", "hr", "admin"].includes(updates.role)) {
+  if (
+    updates.role !== undefined &&
+    ["employee", "supervisor", "hr", "director", "ciso", "md", "admin"].includes(updates.role)
+  ) {
     cleanUpdates.role = updates.role
   }
   if (updates.status !== undefined && ["Active", "Inactive"].includes(updates.status)) {
@@ -1544,7 +1577,12 @@ function normalizeIssueDoc(id: string, data: Record<string, any>): IssueRecord {
   const department = String(data.department || data.reporter?.department || "General")
   const rawRouting = String(data.routingTarget || "").toLowerCase()
   const routingTarget: IssueRoutingTarget =
-    rawRouting === "department" || rawRouting === "hse" || rawRouting === "admin"
+    rawRouting === "department" ||
+    rawRouting === "hse" ||
+    rawRouting === "admin" ||
+    rawRouting === "ciso" ||
+    rawRouting === "director" ||
+    rawRouting === "md"
       ? rawRouting
       : inferIssueRoutingTarget(issueType, department)
 

@@ -38,8 +38,16 @@ const SupervisorDashboard = dynamic(
   () => import("@/components/supervisor-dashboard").then((mod) => mod.SupervisorDashboard),
   { ssr: false, loading: DashboardLoadingFallback },
 )
+const CISODashboard = dynamic(
+  () => import("@/components/ciso-dashboard").then((mod) => mod.CISODashboard),
+  { ssr: false, loading: DashboardLoadingFallback },
+)
+const ExecutiveDashboard = dynamic(
+  () => import("@/components/executive-dashboard").then((mod) => mod.ExecutiveDashboard),
+  { ssr: false, loading: DashboardLoadingFallback },
+)
 
-const ROLES: { value: AppUser["role"]; label: string }[] = [
+const ROLES: { value: "admin" | "hr" | "supervisor" | "employee"; label: string }[] = [
   { value: "admin", label: "Admin" },
   { value: "hr", label: "HR" },
   { value: "supervisor", label: "Supervisor" },
@@ -71,8 +79,12 @@ export default function DashboardWrapper() {
   const renderDashboard = () => {
     if (profile.role === "admin") {
       if (activeRole === "admin") return <AdminDashboard onSwitchView={(role) => setPreviewRole(role)} />
-      return <AdminRoleMonitor roleView={activeRole} onReturnToAdmin={() => setPreviewRole(null)} />
+      const monitorRole: "hr" | "supervisor" | "employee" =
+        activeRole === "hr" || activeRole === "supervisor" ? activeRole : "employee"
+      return <AdminRoleMonitor roleView={monitorRole} onReturnToAdmin={() => setPreviewRole(null)} />
     }
+    if (activeRole === "ciso") return <CISODashboard />
+    if (activeRole === "md" || activeRole === "director") return <ExecutiveDashboard />
     if (isEffectiveHR(activeRole, profile.department)) return <HRDashboard />
     if (activeRole === "supervisor") return <SupervisorDashboard />
     return <EmployeeDashboard />

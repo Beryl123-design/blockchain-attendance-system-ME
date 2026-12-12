@@ -46,6 +46,7 @@ import { TimeTracking } from "@/components/time-tracking"
 import { AttendanceHistory } from "@/components/attendance-history"
 import { RecentShiftsStrip } from "@/components/recent-shifts-strip"
 import { LeaveManagement } from "@/components/leave-management"
+import { LeaveForm } from "@/components/leave-form"
 import { SupervisorFieldInspector } from "@/components/supervisor-field-inspector"
 import { AttendanceReport } from "@/components/attendance-report"
 import { PayrollManagement } from "@/components/payroll-management"
@@ -96,6 +97,7 @@ import {
 import {
   departmentsMatch,
   getDepartmentDashboardProfile,
+  getReportingSuperiorLabel,
   isUnassignedDepartment,
   normalizeDepartmentName,
 } from "@/lib/departments"
@@ -751,6 +753,9 @@ export function SupervisorDashboard() {
               </Badge>
             </div>
           </div>
+          <p className="mt-3 text-[11px] text-muted-foreground leading-snug">
+            Reports to: <strong className="text-navy">{getReportingSuperiorLabel(profile?.role || "supervisor", userDepartment)}</strong>
+          </p>
         </div>
 
         <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
@@ -1640,7 +1645,18 @@ export function SupervisorDashboard() {
           )}
 
           {activeTab === "history" && <AttendanceHistory />}
-          {activeTab === "leave" && <LeaveManagement userRole="supervisor" department={userDepartment} />}
+          {activeTab === "leave" && (
+            <div className="space-y-6">
+              <LeaveManagement userRole="supervisor" department={userDepartment} />
+              <div className="space-y-2">
+                <div className="rounded-md border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs text-navy">
+                  Submitting your own leave? Department Head leave requests route upward to{" "}
+                  <strong>{getReportingSuperiorLabel(profile?.role || "supervisor", userDepartment)}</strong>.
+                </div>
+                <LeaveForm />
+              </div>
+            </div>
+          )}
           {activeTab === "reports" && (
             <AttendanceReport
               lockedDepartment={deptProfile.crossDepartmentReports ? undefined : userDepartment}

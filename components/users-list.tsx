@@ -411,7 +411,7 @@ export function UsersList() {
                     <SelectValue placeholder="Select ECG department" />
                   </SelectTrigger>
                   <SelectContent>
-                    {getDepartmentOptions(userToEdit.department).map((dept) => (
+                    {getDepartmentOptions(userToEdit.department, actorIsAdmin).map((dept) => (
                       <SelectItem key={dept} value={dept}>
                         {dept}
                       </SelectItem>

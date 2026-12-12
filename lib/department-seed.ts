@@ -30,14 +30,95 @@ export interface SeedPersonTemplate {
   address: string
 }
 
+export interface ExecutiveSeedTemplate {
+  department: string
+  name: string
+  gender: StaffGender
+  email: string
+  role: "md" | "ciso" | "director"
+  jobTitle: string
+  phoneNumber: string
+  address: string
+}
+
 export const DEFAULT_SEED_PASSWORD = "EcgDemo@2026"
+
+/**
+ * 6-person Executive Board & Independent CISO leadership (3 Female, 3 Male):
+ * - 1 Managing Director (Executive Apex)
+ * - 1 Chief Information Security Officer (Independent of IT, direct to MD)
+ * - 4 Directorate Heads overseeing all 15 ECG departments
+ * Zero first-name or surname overlap with the 60 departmental staff (66/66 unique, 33F / 33M = 50/50).
+ */
+export const ECG_EXECUTIVE_SEED_ROSTER: readonly ExecutiveSeedTemplate[] = [
+  {
+    department: "Executive Management",
+    name: "Mabel Danquah",
+    gender: "Female",
+    email: "mabel.danquah@ecggh-demo.com",
+    role: "md",
+    jobTitle: "Managing Director",
+    phoneNumber: "+233 24 410 0001",
+    address: "Avenor Executive Wing, Accra West",
+  },
+  {
+    department: "Information Security (CISO Office)",
+    name: "Samuel Koranteng",
+    gender: "Male",
+    email: "samuel.koranteng@ecggh-demo.com",
+    role: "ciso",
+    jobTitle: "Chief Information Security Officer (CISO)",
+    phoneNumber: "+233 24 410 0002",
+    address: "Avenor Security Command, Accra West",
+  },
+  {
+    department: "Directorate of Technical & Grid Operations",
+    name: "Bernard Addo",
+    gender: "Male",
+    email: "bernard.addo@ecggh-demo.com",
+    role: "director",
+    jobTitle: "Director, Technical & Grid Operations",
+    phoneNumber: "+233 24 410 0003",
+    address: "Avenor, Accra West",
+  },
+  {
+    department: "Directorate of Commercial & Customer Operations",
+    name: "Evelyn Essien",
+    gender: "Female",
+    email: "evelyn.essien@ecggh-demo.com",
+    role: "director",
+    jobTitle: "Director, Commercial & Customer Operations",
+    phoneNumber: "+233 24 410 0004",
+    address: "Avenor, Accra West",
+  },
+  {
+    department: "Directorate of Finance & Supply Chain",
+    name: "Cynthia Obeng",
+    gender: "Female",
+    email: "cynthia.obeng@ecggh-demo.com",
+    role: "director",
+    jobTitle: "Director, Finance & Supply Chain",
+    phoneNumber: "+233 24 410 0005",
+    address: "Avenor, Accra West",
+  },
+  {
+    department: "Directorate of Corporate Services & Technology",
+    name: "Francis Awuah",
+    gender: "Male",
+    email: "francis.awuah@ecggh-demo.com",
+    role: "director",
+    jobTitle: "Director, Corporate Services & Technology",
+    phoneNumber: "+233 24 410 0006",
+    address: "Avenor, Accra West",
+  },
+] as const
 
 /**
  * 60-person ECG Accra West (Avenor) mock workforce across all 15 canonical departments.
  * - 15 Department Heads / Supervisors (8 Female, 7 Male)
  * - 45 Departmental Employees (22 Female, 23 Male)
- * - Exact 50/50 gender equality overall (30 Female, 30 Male) AND 2 Female + 2 Male in EVERY department
- * - Zero repeated first names AND zero repeated surnames across all 60 staff
+ * - Combined with the 6-person Executive Board & CISO (3F, 3M) => 66 total staff (33 Female, 33 Male = exact 50/50)
+ * - Zero repeated first names AND zero repeated surnames across all 66 staff
  */
 export const ECG_SEED_ROSTER: readonly SeedPersonTemplate[] = [
   // 1. Engineering (2F, 2M)
@@ -680,10 +761,37 @@ export interface DepartmentCoverageRow {
   missingEmployeeTemplates: SeedPersonTemplate[]
 }
 
+export interface ExecutiveCoverageRow {
+  template: ExecutiveSeedTemplate
+  existingUser: AppUser | null
+  covered: boolean
+}
+
+export function analyzeExecutiveCoverage(existingUsers: AppUser[]): ExecutiveCoverageRow[] {
+  return ECG_EXECUTIVE_SEED_ROSTER.map((template) => {
+    const matched =
+      existingUsers.find((u) => {
+        if (template.role === "md") return u.role === "md"
+        if (template.role === "ciso") return u.role === "ciso"
+        return u.role === "director" && departmentsMatch(u.department, template.department)
+      }) ||
+      existingUsers.find((u) => u.email.toLowerCase() === template.email.toLowerCase()) ||
+      null
+
+    return {
+      template,
+      existingUser: matched,
+      covered: Boolean(matched),
+    }
+  })
+}
+
 export interface RosterGenderStats {
   total: number
   female: number
   male: number
+  femaleExecutives: number
+  maleExecutives: number
   femaleHeads: number
   maleHeads: number
   femaleEmployees: number
@@ -691,10 +799,16 @@ export interface RosterGenderStats {
 }
 
 export function getSeedRosterGenderStats(): RosterGenderStats {
+  let femaleExecutives = 0
+  let maleExecutives = 0
   let femaleHeads = 0
   let maleHeads = 0
   let femaleEmployees = 0
   let maleEmployees = 0
+  for (const e of ECG_EXECUTIVE_SEED_ROSTER) {
+    if (e.gender === "Female") femaleExecutives++
+    else maleExecutives++
+  }
   for (const p of ECG_SEED_ROSTER) {
     if (p.role === "supervisor") {
       if (p.gender === "Female") femaleHeads++
@@ -705,9 +819,11 @@ export function getSeedRosterGenderStats(): RosterGenderStats {
     }
   }
   return {
-    total: ECG_SEED_ROSTER.length,
-    female: femaleHeads + femaleEmployees,
-    male: maleHeads + maleEmployees,
+    total: ECG_EXECUTIVE_SEED_ROSTER.length + ECG_SEED_ROSTER.length,
+    female: femaleExecutives + femaleHeads + femaleEmployees,
+    male: maleExecutives + maleHeads + maleEmployees,
+    femaleExecutives,
+    maleExecutives,
     femaleHeads,
     maleHeads,
     femaleEmployees,
@@ -777,7 +893,7 @@ export interface SeededCredential {
   department: string
   name: string
   gender: StaffGender
-  role: "supervisor" | "employee"
+  role: "md" | "ciso" | "director" | "supervisor" | "employee"
   jobTitle: string
   email: string
   hasAuthLogin: boolean
@@ -785,6 +901,7 @@ export interface SeededCredential {
 }
 
 export interface SeedResult {
+  executivesCreated: number
   supervisorsCreated: number
   employeesCreated: number
   attendanceCreated: number
@@ -798,6 +915,7 @@ export interface SeedResult {
   requisitionsCreated: number
   shiftRostersCreated: number
   payrollsCreated: number
+  bulletinsCreated: number
   skippedExisting: number
   warnings: string[]
   credentials: SeededCredential[]
@@ -994,6 +1112,7 @@ export async function seedDepartmentsAndMockData(
   options: SeedOptions,
 ): Promise<SeedResult> {
   const result: SeedResult = {
+    executivesCreated: 0,
     supervisorsCreated: 0,
     employeesCreated: 0,
     attendanceCreated: 0,
@@ -1007,6 +1126,7 @@ export async function seedDepartmentsAndMockData(
     requisitionsCreated: 0,
     shiftRostersCreated: 0,
     payrollsCreated: 0,
+    bulletinsCreated: 0,
     skippedExisting: 0,
     warnings: [],
     credentials: [],
@@ -1017,9 +1137,25 @@ export async function seedDepartmentsAndMockData(
   }
 
   // 1. Load all existing users first
-  report("Inspecting existing ECG departments", 1, 10, "Checking registered staff and supervisors...")
+  report("Inspecting existing ECG governance & departments", 1, 10, "Checking executive board, CISO, and department rosters...")
   const initialUsers = await getUsers(adminProfile)
+  const executiveCoverage = analyzeExecutiveCoverage(initialUsers)
   const coverage = analyzeDepartmentCoverage(initialUsers)
+
+  for (const exRow of executiveCoverage) {
+    if (exRow.existingUser) {
+      result.credentials.push({
+        department: exRow.template.department,
+        name: exRow.existingUser.name,
+        gender: exRow.template.gender,
+        role: exRow.template.role,
+        jobTitle: exRow.existingUser.jobTitle || exRow.template.jobTitle,
+        email: exRow.existingUser.email,
+        hasAuthLogin: !exRow.existingUser.id.startsWith("usr_"),
+        status: "existing",
+      })
+    }
+  }
 
   // Track already-existing supervisors in credentials directory too
   for (const row of coverage) {
@@ -1038,15 +1174,81 @@ export async function seedDepartmentsAndMockData(
     }
   }
 
+  const missingExecutives = executiveCoverage
+    .filter((r) => !r.covered)
+    .map((r) => r.template)
+
   const missingSupervisors = coverage
     .map((r) => r.missingSupervisorTemplate)
     .filter((t): t is SeedPersonTemplate => Boolean(t))
 
   const missingEmployees = coverage.flatMap((r) => r.missingEmployeeTemplates)
 
-  // 2. Create missing Department Heads / Supervisors (with real Firebase Auth login by default)
-  const totalUserCreates = missingSupervisors.length + missingEmployees.length
+  // 2. Create missing Executive Board & CISO accounts + Department Heads + Employees
+  const totalUserCreates = missingExecutives.length + missingSupervisors.length + missingEmployees.length
   let processedUsers = 0
+
+  for (const exec of missingExecutives) {
+    processedUsers++
+    report(
+      "Creating Executive Board & CISO accounts",
+      processedUsers,
+      Math.max(1, totalUserCreates),
+      `${exec.jobTitle}: ${exec.name} (${exec.gender})`,
+    )
+    try {
+      const created = await createUser({
+        name: exec.name,
+        email: exec.email,
+        department: exec.department,
+        jobTitle: exec.jobTitle,
+        role: exec.role,
+        password: options.provisionSupervisorLogins ? options.defaultPassword : undefined,
+        status: "Active",
+      })
+      result.executivesCreated++
+      result.credentials.push({
+        department: exec.department,
+        name: created.name,
+        gender: exec.gender,
+        role: exec.role,
+        jobTitle: created.jobTitle,
+        email: created.email,
+        hasAuthLogin: !created.id.startsWith("usr_"),
+        status: options.provisionSupervisorLogins ? "created" : "profile_only",
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      try {
+        const fallback = await createUser({
+          name: exec.name,
+          email: exec.email,
+          department: exec.department,
+          jobTitle: exec.jobTitle,
+          role: exec.role,
+          status: "Active",
+        })
+        result.executivesCreated++
+        result.warnings.push(`${exec.name} (${exec.jobTitle}): profile created, login skipped (${msg})`)
+        result.credentials.push({
+          department: exec.department,
+          name: fallback.name,
+          gender: exec.gender,
+          role: exec.role,
+          jobTitle: fallback.jobTitle,
+          email: fallback.email,
+          hasAuthLogin: !fallback.id.startsWith("usr_"),
+          status: "profile_only",
+        })
+      } catch (innerErr) {
+        result.warnings.push(
+          `Could not create executive ${exec.name} (${exec.jobTitle}): ${
+            innerErr instanceof Error ? innerErr.message : String(innerErr)
+          }`,
+        )
+      }
+    }
+  }
 
   for (const sup of missingSupervisors) {
     processedUsers++
@@ -1977,9 +2179,225 @@ export async function seedDepartmentsAndMockData(
     }
   }
 
+  // 14. Executive Board, Directorate & Independent CISO Mockup Governance Records
+  report("Seeding CISO & Executive governance workflows", 10, 10, "Adding CISO security incidents, advisories, IT compliance finding, and executive escalations...")
+  const cisoUser = allUsers.find((u) => u.role === "ciso")
+  const cisoDisplayName = cisoUser ? `${cisoUser.name} (CISO)` : "Samuel Koranteng (CISO)"
+  const commDirector = allUsers.find(
+    (u) => u.role === "director" && departmentsMatch(u.department, "Directorate of Commercial & Customer Operations"),
+  )
+  const finDirector = allUsers.find(
+    (u) => u.role === "director" && departmentsMatch(u.department, "Directorate of Finance & Supply Chain"),
+  )
+  const engHead = supervisorByDept.get("Engineering")
+  const finHead = supervisorByDept.get("Finance")
+  const itHead = supervisorByDept.get("Information Technology (IT)")
+  const opsEmp = (employeesByDept.get("Operations") || [])[0]
+  const itEmp = (employeesByDept.get("Information Technology (IT)") || [])[0]
+
+  // 14a. CISO Security Incidents (routed independently to CISO, NOT System Admin)
+  if (opsEmp) {
+    const wroteSec1 = await writeIfMissing("issues", "seed_iss_ciso_1", {
+      reporterId: opsEmp.uid,
+      reporterName: opsEmp.name,
+      department: "Operations",
+      issueType: "GPS Spoofing / Attendance Tampering",
+      title: "Suspected Mock-GPS Coordinates on Field Clock-Out",
+      description:
+        "Detected impossible travel velocity between Avenor office check-in and Kaneshie field clock-out within 3 minutes; flagged for independent CISO investigation.",
+      status: "pending",
+      priority: "high",
+      notes: "",
+      routingTarget: "ciso",
+      escalated: false,
+    })
+    if (wroteSec1) result.issuesCreated++
+    else result.skippedExisting++
+  }
+
+  if (itEmp) {
+    const wroteSec2 = await writeIfMissing("issues", "seed_iss_ciso_2", {
+      reporterId: itEmp.uid,
+      reporterName: itEmp.name,
+      department: "Information Technology (IT)",
+      issueType: "Unauthorized Access / Suspicious Activity",
+      title: "Repeated Off-Hours Privileged Portal Sign-In Attempts",
+      description:
+        "Alert triggered on multiple failed login attempts targeting payroll & user administration endpoints outside Accra West office hours.",
+      status: "in-progress",
+      priority: "high",
+      notes: "CISO Office correlating audit trail timestamps and IP sessions.",
+      routingTarget: "ciso",
+      escalated: false,
+    })
+    if (wroteSec2) result.issuesCreated++
+    else result.skippedExisting++
+  }
+
+  // 14b. CISO Security Advisories in Bulletins
+  const cisoBulletins = [
+    {
+      id: "seed_bul_ciso_1",
+      title: "CISO Advisory: Mandatory Password Rotation & Anti-Phishing Verification",
+      content:
+        "All ECG Accra West staff and privileged operators must verify official sender addresses before signing in or approving field allowance vouchers. Report suspicious login alerts immediately via Report Issue -> Unauthorized Access (routed directly to the CISO Office).",
+      priority: "high" as const,
+    },
+    {
+      id: "seed_bul_ciso_2",
+      title: "CISO Policy: Cryptographic Attendance Integrity & Field GPS Compliance",
+      content:
+        "Every attendance check-in, mid-shift duty switch, and field clock-out is SHA-256 hashed and audited independently by the CISO Office. Disabling location services or using mock GPS tools on company devices is a compliance violation.",
+      priority: "medium" as const,
+    },
+  ]
+  for (const bul of cisoBulletins) {
+    const wroteBul = await writeIfMissing("bulletins", bul.id, {
+      title: bul.title,
+      content: bul.content,
+      priority: bul.priority,
+      authorId: adminProfile.uid,
+      authorName: cisoDisplayName,
+    })
+    if (wroteBul) result.bulletinsCreated++
+    else result.skippedExisting++
+  }
+
+  // 14c. CISO Security Compliance Exception targeting IT / System Admin (Separation of Duties proof!)
+  const wroteCisoAudit = await writeIfMissing("auditExceptions", "seed_aud_ciso_1", {
+    reportNumber: "SEC-2026-901",
+    title: "Quarterly Privileged System Admin Access & MFA Enforcement Review",
+    category: "Information Security & Access Control",
+    severity: "high",
+    targetDepartment: "Information Technology (IT)",
+    findingSummary:
+      "CISO Office quarterly security review identified two service desk accounts awaiting MFA enrollment and recommended formal separation of System Admin operational changes from audit sign-offs.",
+    recommendation:
+      "Complete MFA onboarding for all IT privileged staff and log change ticket IDs before modifying regional attendance schedule policies.",
+    dueDate: in7Days,
+    status: "open",
+    raisedById: adminProfile.uid,
+    raisedByName: cisoDisplayName,
+    remediationResponse: null,
+    remediationBy: null,
+    remediationAt: null,
+    complianceSignOffBy: null,
+    complianceSignOffNotes: null,
+    signedOffAt: null,
+  })
+  if (wroteCisoAudit) result.auditExceptionsCreated++
+  else result.skippedExisting++
+
+  // 14d. Upward Leadership Leave Requests (Dept Heads -> Directorate Heads; Director -> Managing Director)
+  if (engHead) {
+    const wroteLvEng = await writeIfMissing("leaveRequests", "seed_lv_exec_eng_head", {
+      userId: engHead.uid,
+      userName: engHead.name,
+      department: "Engineering",
+      leaveType: "Annual Leave",
+      startDate: in5Days,
+      endDate: in7Days,
+      days: 3,
+      reason: "Scheduled leadership annual leave; Senior Protection Engineer designated as acting officer for Achimota BSP.",
+      status: "pending",
+    })
+    if (wroteLvEng) result.leavesCreated++
+    else result.skippedExisting++
+  }
+
+  if (finHead) {
+    const wroteLvFin = await writeIfMissing("leaveRequests", "seed_lv_exec_fin_head", {
+      userId: finHead.uid,
+      userName: finHead.name,
+      department: "Finance",
+      leaveType: "Study Leave",
+      startDate: in3Days,
+      endDate: in5Days,
+      days: 3,
+      reason: "Attending Institute of Chartered Accountants Ghana (ICAG) public sector payroll compliance workshop.",
+      status: "pending",
+    })
+    if (wroteLvFin) result.leavesCreated++
+    else result.skippedExisting++
+  }
+
+  if (commDirector) {
+    const wroteLvDir = await writeIfMissing("leaveRequests", "seed_lv_exec_dir_comm", {
+      userId: commDirector.uid,
+      userName: commDirector.name,
+      department: "Directorate of Commercial & Customer Operations",
+      leaveType: "Annual Leave",
+      startDate: in5Days,
+      endDate: in7Days,
+      days: 3,
+      reason: "Executive annual leave request routed to the Managing Director; Metering Head covering operational sign-offs.",
+      status: "pending",
+    })
+    if (wroteLvDir) result.leavesCreated++
+    else result.skippedExisting++
+  }
+
+  // 14e. Upward Leadership Operational Escalations (Dept Heads -> Directors; Director -> Managing Director)
+  if (engHead) {
+    const wroteIssDir1 = await writeIfMissing("issues", "seed_iss_dir_tech_1", {
+      reporterId: engHead.uid,
+      reporterName: engHead.name,
+      department: "Engineering",
+      issueType: "Operational Support",
+      title: "Cross-Unit Protection Relay Spares Approval Needed for Accra West Ring",
+      description:
+        "Engineering requires Directorate authorization to reallocate two spare 11kV protection relays from Technical Services stores for Achimota BSP.",
+      status: "pending",
+      priority: "high",
+      notes: "",
+      routingTarget: "director",
+      escalated: false,
+    })
+    if (wroteIssDir1) result.issuesCreated++
+    else result.skippedExisting++
+  }
+
+  if (itHead) {
+    const wroteIssDir2 = await writeIfMissing("issues", "seed_iss_dir_corp_1", {
+      reporterId: itHead.uid,
+      reporterName: itHead.name,
+      department: "Information Technology (IT)",
+      issueType: "Operational Support",
+      title: "Approval for Redundant Fiber Failover Link at Avenor Data Room",
+      description:
+        "Requesting Corporate Services & Technology Directorate sign-off for secondary ISP failover to prevent billing and attendance sync interruptions.",
+      status: "pending",
+      priority: "medium",
+      notes: "",
+      routingTarget: "director",
+      escalated: false,
+    })
+    if (wroteIssDir2) result.issuesCreated++
+    else result.skippedExisting++
+  }
+
+  if (finDirector) {
+    const wroteIssMd = await writeIfMissing("issues", "seed_iss_md_exec_1", {
+      reporterId: finDirector.uid,
+      reporterName: finDirector.name,
+      department: "Directorate of Finance & Supply Chain",
+      issueType: "Other Operational / Governance Issue",
+      title: "Q2 Regional Field Allowance Cap Adjustment for Emergency Storm Outages",
+      description:
+        "Requesting Managing Director executive authorization to raise Accra West monthly emergency call-out allowance ceiling by 15% ahead of peak rainy season.",
+      status: "pending",
+      priority: "high",
+      notes: "",
+      routingTarget: "md",
+      escalated: false,
+    })
+    if (wroteIssMd) result.issuesCreated++
+    else result.skippedExisting++
+  }
+
   await createAuditLog({
     eventType: "Department Mock Data Seeded",
-    description: `${adminProfile.name} populated ECG departments: +${result.supervisorsCreated} heads, +${result.employeesCreated} staff, +${result.attendanceCreated} attendance, +${result.workOrdersCreated} work orders, +${result.leavesCreated} leaves, +${result.claimsCreated} claims, +${result.safetyChecklistsCreated} PPE checklists, +${result.itRequestsCreated} IT requests, +${result.auditExceptionsCreated} audit findings, +${result.requisitionsCreated} requisitions, +${result.shiftRostersCreated} rosters.`,
+    description: `${adminProfile.name} populated ECG governance & departments: +${result.executivesCreated} executives/CISO, +${result.supervisorsCreated} heads, +${result.employeesCreated} staff, +${result.attendanceCreated} attendance, +${result.workOrdersCreated} work orders, +${result.leavesCreated} leaves, +${result.issuesCreated} issues, +${result.claimsCreated} claims, +${result.safetyChecklistsCreated} PPE checklists, +${result.itRequestsCreated} IT requests, +${result.auditExceptionsCreated} audit findings, +${result.bulletinsCreated} CISO advisories.`,
     userRole: adminProfile.role,
     userName: adminProfile.name,
     userEmail: adminProfile.email,

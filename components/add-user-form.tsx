@@ -13,9 +13,9 @@ import { Toaster } from "@/components/ui/toaster"
 import { createUser, getUsers, createAuditLog, type AppUser } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
 import {
-  ECG_DEPARTMENTS,
   formatRoleLabel,
   getAvailableRolesForDepartment,
+  getDepartmentOptions,
   getJobTitlePlaceholder,
   resolveRoleForDepartment,
   type UserRole,
@@ -23,8 +23,6 @@ import {
 import { CheckCircle2, Copy, Eye, EyeOff, RefreshCw, X } from "lucide-react"
 
 export type User = AppUser
-
-const departments = ECG_DEPARTMENTS
 
 function generateTemporaryPassword(): string {
   const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -70,6 +68,7 @@ export function AddUserForm() {
   const [createdCredentials, setCreatedCredentials] = useState<CreatedCredentials | null>(null)
 
   const actorIsAdmin = profile?.role === "admin"
+  const departments = getDepartmentOptions(undefined, actorIsAdmin)
   const availableRoles = getAvailableRolesForDepartment(formData.department, actorIsAdmin)
   const selectedRoleOption = availableRoles.find((r) => r.value === formData.role)
 

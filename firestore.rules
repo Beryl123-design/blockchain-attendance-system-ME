@@ -98,8 +98,24 @@ service cloud.firestore {
       return hasUserProfile() && currentUserDoc().data.role == 'supervisor';
     }
 
+    function isDirector() {
+      return hasUserProfile() && currentUserDoc().data.role == 'director';
+    }
+
+    function isCISO() {
+      return hasUserProfile() && currentUserDoc().data.role == 'ciso';
+    }
+
+    function isMD() {
+      return hasUserProfile() && currentUserDoc().data.role == 'md';
+    }
+
+    function isExecutive() {
+      return isDirector() || isCISO() || isMD();
+    }
+
     function isPrivilegedStaff() {
-      return isAdmin() || isHR() || isSupervisor();
+      return isAdmin() || isHR() || isSupervisor() || isExecutive();
     }
 
     function isOwner(uid) {
@@ -118,7 +134,7 @@ service cloud.firestore {
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
-        && data.role in ['employee', 'supervisor', 'hr', 'admin']
+        && data.role in ['employee', 'supervisor', 'hr', 'director', 'ciso', 'md', 'admin']
         && data.department is string && data.department.size() <= 80
         && data.jobTitle is string && data.jobTitle.size() <= 80
         && data.status in ['Active', 'Inactive']
@@ -248,7 +264,7 @@ service cloud.firestore {
         && data.status in ['pending', 'in-progress', 'solved', 'closed']
         && data.priority in ['low', 'medium', 'high']
         && data.notes is string && data.notes.size() <= 1000
-        && isOptionalEnum(data, 'routingTarget', ['department', 'hse', 'admin'])
+        && isOptionalEnum(data, 'routingTarget', ['department', 'hse', 'admin', 'ciso', 'director', 'md'])
         && (!('escalated' in data) || data.escalated == null || data.escalated is bool)
         && isOptionalString(data, 'escalatedBy', 120)
         && isOptionalString(data, 'escalatedAt', 64)
@@ -588,7 +604,7 @@ service cloud.firestore {
             && !existsAfter(/databases/$(database)/documents/users/$(incoming().claimedFromId))
           )
           || isAdmin()
-          || (isHR() && incoming().role != 'admin')
+          || (isHR() && !(incoming().role in ['admin', 'md', 'ciso', 'director']))
         );
 
       allow update: if isSignedIn()
@@ -601,8 +617,8 @@ service cloud.firestore {
           isAdmin()
           || (
             isHR()
-            && existing().role != 'admin'
-            && incoming().role != 'admin'
+            && !(existing().role in ['admin', 'md', 'ciso', 'director'])
+            && !(incoming().role in ['admin', 'md', 'ciso', 'director'])
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'email', 'department', 'jobTitle', 'role', 'status',
               'phoneNumber', 'address', 'emergencyContact', 'joinDate', 'ethereumAddress', 'updatedAt'
@@ -641,7 +657,7 @@ service cloud.firestore {
         && request.auth.uid != userId
         && (
           isAdmin()
-          || (isHR() && existing().role != 'admin')
+          || (isHR() && !(existing().role in ['admin', 'md', 'ciso', 'director']))
           || (
             isVerifiedUser()
             && userId.matches('^usr_.*$')
@@ -817,20 +833,22 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin()
+          || isCISO()
+          || isMD()
           || (
-            (isHR() || isSupervisor())
+            (isHR() || isSupervisor() || isDirector())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'content', 'priority', 'updatedAt'
             ])
           )
         );
 
-      allow delete: if isSignedIn() && isValidId(bulletinId) && (isAdmin() || isHR());
+      allow delete: if isSignedIn() && isValidId(bulletinId) && (isAdmin() || isCISO() || isMD() || isHR());
     }
 
     match /payrolls/{payrollId} {
-      allow get: if isSignedIn() && isValidId(payrollId) && (isAdmin() || isHR() || isFinanceHead() || isAuditHead());
-      allow list: if isSignedIn() && (isAdmin() || isHR() || isFinanceHead() || isAuditHead()) && existing().status in ['draft', 'finalized', 'processed'];
+      allow get: if isSignedIn() && isValidId(payrollId) && (isAdmin() || isHR() || isFinanceHead() || isAuditHead() || isExecutive());
+      allow list: if isSignedIn() && (isAdmin() || isHR() || isFinanceHead() || isAuditHead() || isExecutive()) && existing().status in ['draft', 'finalized', 'processed'];
 
       allow create: if isSignedIn()
         && isValidId(payrollId)
@@ -978,6 +996,7 @@ service cloud.firestore {
           || isFinanceHead()
           || isAuditHead()
           || isHR()
+          || isExecutive()
           || (resource != null && existing().userId == request.auth.uid)
         );
       allow list: if isSignedIn()
@@ -986,6 +1005,7 @@ service cloud.firestore {
           || isFinanceHead()
           || isAuditHead()
           || isHR()
+          || isExecutive()
           || existing().userId == request.auth.uid
         );
 
@@ -1113,6 +1133,7 @@ service cloud.firestore {
           || isITHead()
           || isAuditHead()
           || isHR()
+          || isExecutive()
           || (resource != null && existing().userId == request.auth.uid)
         );
       allow list: if isSignedIn()
@@ -1121,6 +1142,7 @@ service cloud.firestore {
           || isITHead()
           || isAuditHead()
           || isHR()
+          || isExecutive()
           || existing().userId == request.auth.uid
         );
 
@@ -1187,7 +1209,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().raisedById == request.auth.uid
-        && (isAdmin() || (isAuditHead() && incoming().status == 'open'));
+        && (isAdmin() || ((isAuditHead() || isCISO() || isMD()) && incoming().status == 'open'));
 
       allow update: if isSignedIn()
         && isValidId(exceptionId)
@@ -1199,14 +1221,14 @@ service cloud.firestore {
         && (
           isAdmin()
           || (
-            isAuditHead()
+            (isAuditHead() || isCISO() || isMD())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'severity', 'recommendation', 'dueDate', 'status',
               'complianceSignOffBy', 'complianceSignOffNotes', 'signedOffAt', 'updatedAt'
             ])
           )
           || (
-            (isSupervisor() || isHR())
+            (isSupervisor() || isHR() || isDirector())
             && !isAuditHead()
             && existing().status in ['open', 'remediation_submitted']
             && incoming().status == 'remediation_submitted'

@@ -48,6 +48,8 @@ import { AddUserForm } from "@/components/add-user-form"
 import { UsersList } from "@/components/users-list"
 import { ManageBulletins } from "@/components/manage-bulletins"
 import { IssuesList } from "@/components/issues-list"
+import { ReportIssueForm } from "@/components/report-issue-form"
+import { LeaveForm } from "@/components/leave-form"
 import { AttendanceChart } from "@/components/attendance-chart"
 import { AnalyticsDashboard } from "@/components/analytics-dashboard"
 import { UserProfile } from "@/components/user-profile"
@@ -208,7 +210,11 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
       setOpenIssuesCount(
         issuesRes.issues.filter(
           (i) =>
-            (i.routingTarget === "admin" || Boolean(i.escalated)) &&
+            (i.routingTarget === "admin" ||
+              (Boolean(i.escalated) &&
+                i.routingTarget !== "director" &&
+                i.routingTarget !== "ciso" &&
+                i.routingTarget !== "md")) &&
             i.status !== "solved" &&
             i.status !== "closed",
         ).length,
@@ -356,7 +362,7 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
       label: missingDeptHeadsCount > 0 ? `Dept Setup (${missingDeptHeadsCount})` : "Dept Coverage & Seed",
       icon: Sparkles,
     },
-    { id: "bulletins", label: "Security Tips", icon: Shield },
+    { id: "bulletins", label: "Security Tips (CISO)", icon: Shield },
     {
       id: "issues",
       label: openIssuesCount > 0 ? `Issues (${openIssuesCount})` : "Issues & Audit Log",
@@ -386,9 +392,13 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
               <p className="font-semibold text-sm truncate">{userName}</p>
               <p className="text-xs text-muted-foreground truncate">{userEmail}</p>
               <Badge variant="outline" className="mt-1 text-[10px] bg-blue-50 text-steel-blue border-steel-blue/30">
-                Administrator
+                System Administrator
               </Badge>
             </div>
+          </div>
+          <div className="mt-3 rounded-md bg-slate-50 border px-2.5 py-2 text-[11px] text-slate-600 space-y-0.5 leading-snug">
+            <p><strong className="text-navy">Operational Head:</strong> Director, Corporate Services &amp; Tech</p>
+            <p><strong className="text-emerald-700">Security Audit:</strong> Independent CISO Office</p>
           </div>
         </div>
 
@@ -623,10 +633,25 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
           {activeTab === "add-user" && <AddUserForm />}
           {activeTab === "department-seed" && <DepartmentSeederPanel onSeeded={loadDashboardData} />}
           {activeTab === "bulletins" && <ManageBulletins />}
-          {activeTab === "issues" && <IssuesList mode="admin" onChanged={loadDashboardData} />}
+          {activeTab === "issues" && (
+            <IssuesList
+              mode="admin"
+              headerAction={<ReportIssueForm onSubmitted={loadDashboardData} />}
+              onChanged={loadDashboardData}
+            />
+          )}
           {activeTab === "profile" && (
             <div className="space-y-6">
               <TimeTracking employeeRole="admin" onAttendanceChange={loadDashboardData} />
+              <div className="rounded-md border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-navy flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span>
+                  As System Administrator, your leave requests and operational escalations route to the{" "}
+                  <strong>Director of Corporate Services &amp; Technology</strong>, while security incidents route to the{" "}
+                  <strong>Independent CISO Office</strong>.
+                </span>
+                <ReportIssueForm onSubmitted={loadDashboardData} />
+              </div>
+              <LeaveForm />
               <UserProfile />
               <AttendanceHistory />
             </div>
