@@ -55,6 +55,7 @@ import { UserProfile } from "@/components/user-profile"
 import { ReportIssueForm } from "@/components/report-issue-form"
 import { IssuesList } from "@/components/issues-list"
 import { NotificationsPanel } from "@/components/notifications-panel"
+import { PWAInstallButton } from "@/components/pwa-install-button"
 import { CybersecurityAwareness } from "@/components/cybersecurity-awareness"
 import { WorkOrdersPanel } from "@/components/work-orders-panel"
 import { ExpenseClaimsPanel } from "@/components/expense-claims-panel"
@@ -798,7 +799,8 @@ export function SupervisorDashboard() {
             </h1>
             <p className="text-sm text-muted-foreground">{deptProfile.subtitle}</p>
           </div>
-          <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-2 sm:space-x-3">
+            <PWAInstallButton variant="header" />
             <Button variant="outline" size="sm" onClick={loadData} disabled={isRefreshing}>
               <RefreshCw className={`h-4 w-4 mr-2 ${isRefreshing ? "animate-spin" : ""}`} />
               Refresh

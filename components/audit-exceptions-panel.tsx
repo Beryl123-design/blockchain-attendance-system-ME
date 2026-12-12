@@ -114,7 +114,8 @@ export function AuditExceptionsPanel({
   const [signOffNotes, setSignOffNotes] = useState("")
   const [isSigningOff, setIsSigningOff] = useState(false)
 
-  const canIssueAndSignOff = mode === "auditor" || mode === "admin"
+  const canIssueAndSignOff = mode === "auditor"
+  const isAdminOversight = mode === "admin"
   const deptScopeList = useMemo(() => {
     if (mode !== "department") return [] as string[]
     if (departments && departments.length > 0) {
@@ -400,6 +401,20 @@ export function AuditExceptionsPanel({
         </Card>
       </div>
 
+      {isAdminOversight && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5">
+          <ShieldCheck className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-semibold">Separation of Duties Control Active:</span> As System Administrator, you have
+            read-only oversight of the ECG-wide audit register for logging and reference, and may submit remediation
+            responses only for findings assigned to <strong>Information Technology (IT)</strong>. Raising new audit
+            exceptions and recording <strong>Compliance Sign-Off</strong> are restricted exclusively to{" "}
+            <strong>Internal Audit</strong>, the <strong>Independent CISO</strong>, and the{" "}
+            <strong>Managing Director</strong>.
+          </div>
+        </div>
+      )}
+
       <Card>
         <CardHeader className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div>
@@ -407,14 +422,18 @@ export function AuditExceptionsPanel({
               <FileWarning className="h-5 w-5 text-steel-blue" />
               {canIssueAndSignOff
                 ? "Internal Audit Exception Reports & Compliance Sign-Off"
-                : `${displayScope || "Department"} Audit Findings & Remediation`}
+                : isAdminOversight
+                  ? "ECG-Wide Audit Exception Register (System Admin Oversight)"
+                  : `${displayScope || "Department"} Audit Findings & Remediation`}
             </CardTitle>
             <CardDescription>
               {canIssueAndSignOff
                 ? "Issue formal audit exception findings, review departmental remediation responses, and record compliance sign-off"
-                : deptScopeList.length > 1
-                  ? "View and respond to formal Internal Audit findings assigned across all departments in your directorate"
-                  : "Respond to formal Internal Audit findings assigned to your department with documented remediation"}
+                : isAdminOversight
+                  ? "Read-only compliance log across all departments (remediation enabled for IT findings; sign-off reserved for Internal Audit, CISO & MD)"
+                  : deptScopeList.length > 1
+                    ? "View and respond to formal Internal Audit findings assigned across all departments in your directorate"
+                    : "Respond to formal Internal Audit findings assigned to your department with documented remediation"}
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -422,7 +441,7 @@ export function AuditExceptionsPanel({
               <RefreshCw className={cn("h-4 w-4 mr-1.5", isLoading && "animate-spin")} />
               Refresh
             </Button>
-            {canIssueAndSignOff && filtered.length > 0 && (
+            {(canIssueAndSignOff || isAdminOversight) && filtered.length > 0 && (
               <Button variant="outline" size="sm" onClick={handleExportCsv}>
                 <Download className="h-4 w-4 mr-1.5" />
                 Export CSV
@@ -523,6 +542,7 @@ export function AuditExceptionsPanel({
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         {!canIssueAndSignOff &&
+                          (!isAdminOversight || departmentsMatch(item.targetDepartment, "Information Technology (IT)")) &&
                           (item.status === "open" || item.status === "remediation_submitted") && (
                             <Button
                               size="sm"
@@ -535,6 +555,13 @@ export function AuditExceptionsPanel({
                               <Send className="h-3.5 w-3.5 mr-1.5" />
                               {item.remediationResponse ? "Update Remediation" : "Submit Remediation"}
                             </Button>
+                          )}
+                        {isAdminOversight &&
+                          !departmentsMatch(item.targetDepartment, "Information Technology (IT)") &&
+                          item.status !== "closed" && (
+                            <Badge variant="outline" className="text-[11px] bg-slate-50 text-slate-600 border-slate-200">
+                              Sign-off: Internal Audit / CISO
+                            </Badge>
                           )}
                         {canIssueAndSignOff && item.status !== "closed" && (
                           <Button

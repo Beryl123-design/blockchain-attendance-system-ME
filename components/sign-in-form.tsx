@@ -14,6 +14,7 @@ import { login, registerUser, isExpressMode } from "@/lib/api-client"
 import { ECG_DEPARTMENTS, getJobTitlePlaceholder } from "@/lib/departments"
 import { useAuth } from "@/components/auth-provider"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { PWAInstallButton } from "@/components/pwa-install-button"
 import { AlertCircle, CheckCircle2, Eye, EyeOff, LogIn, Mail, KeyRound } from "lucide-react"
 
 function formatAuthError(error: unknown, fallback: string): string {
@@ -480,8 +481,9 @@ export default function SignInForm() {
           </>
         )}
       </CardContent>
-      <CardFooter className="flex flex-col">
-        <div className="text-sm text-muted-foreground text-center mt-1">
+      <CardFooter className="flex flex-col gap-3">
+        <PWAInstallButton variant="card" />
+        <div className="text-sm text-muted-foreground text-center">
           Blockchain-enabled attendance monitoring system
         </div>
       </CardFooter>
