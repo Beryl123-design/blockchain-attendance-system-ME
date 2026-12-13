@@ -20,6 +20,7 @@ import {
   Loader2,
   Building2,
   ArrowRightLeft,
+  Map as MapIcon,
 } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -42,6 +43,8 @@ import {
 } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
 import { departmentsMatch, isUnassignedDepartment, normalizeDepartmentName } from "@/lib/departments"
+import { OsmMapView, type OsmMapPin } from "@/components/osm-map-view"
+import { getOsmExternalUrl, useReverseGeocode } from "@/lib/osm-geocoder"
 
 // ECG Accra West Regional Office (Avenor HQ) reference coordinates
 const AVENOR_HQ_LAT = 5.5718
@@ -243,6 +246,7 @@ export function SupervisorFieldInspector({
   const [verifiedResults, setVerifiedResults] = useState<
     Record<string, { verified: boolean; anchoredOnChain: boolean; checkedAt: string }>
   >({})
+  const [showTeamMap, setShowTeamMap] = useState(true)
 
   useEffect(() => {
     if (initialSelectedId) {
@@ -390,6 +394,154 @@ export function SupervisorFieldInspector({
 
   const activeItem = filteredItems.find((item) => item.record.id === selectedId) || null
 
+  const { place: activeStartPlace } = useReverseGeocode(
+    activeItem?.record.latitude,
+    activeItem?.record.longitude,
+    Boolean(activeItem?.analysis.hasStartGps),
+  )
+  const { place: activeEndPlace } = useReverseGeocode(
+    activeItem?.record.checkOutLatitude,
+    activeItem?.record.checkOutLongitude,
+    Boolean(activeItem?.analysis.hasEndGps),
+  )
+
+  const teamMapPins = useMemo<OsmMapPin[]>(() => {
+    const pins: OsmMapPin[] = []
+    for (const { record, analysis } of filteredItems) {
+      const lat = analysis.hasEndGps
+        ? (record.checkOutLatitude as number)
+        : analysis.hasStartGps
+          ? (record.latitude as number)
+          : null
+      const lng = analysis.hasEndGps
+        ? (record.checkOutLongitude as number)
+        : analysis.hasStartGps
+          ? (record.longitude as number)
+          : null
+      if (lat === null || lng === null) continue
+
+      const isEmergency = getRecordCategory(record) === "emergency_callout"
+      const hasWarning = analysis.flags.some((f) => f.severity === "warning")
+      const variant = !analysis.completed
+        ? "active"
+        : hasWarning || isEmergency
+          ? "emergency"
+          : record.approvalStatus === "approved"
+            ? "start"
+            : "end"
+
+      pins.push({
+        id: `team-${record.id}`,
+        lat,
+        lng,
+        title: record.userName,
+        subtitle: `${record.department} · ${analysis.hasEndGps ? record.checkOutLocation || record.location || "Field Clock-Out" : record.location || "Field Site"}`,
+        detail: analysis.distanceFromHqKm !== null ? `${analysis.distanceFromHqKm.toFixed(2)} km from Avenor HQ` : undefined,
+        timestamp: `${record.date} · ${analysis.completed ? `Out ${formatExactTime(record.checkOut)}` : `In ${formatExactTime(record.checkIn)}`}`,
+        badgeText: !analysis.completed
+          ? "Active in Field"
+          : hasWarning
+            ? "Flagged Discrepancy"
+            : record.approvalStatus === "pending"
+              ? "Pending Review"
+              : record.approvalStatus === "approved"
+                ? "Approved"
+                : "Shift Pin",
+        variant,
+        onSelect: () => {
+          setSelectedId(record.id)
+          setReviewComment("")
+        },
+      })
+    }
+    return pins
+  }, [filteredItems])
+
+  const activeShiftMapData = useMemo(() => {
+    if (!activeItem) {
+      return { pins: [] as OsmMapPin[], route: [] as Array<[number, number]> }
+    }
+    const { record, analysis } = activeItem
+    const pins: OsmMapPin[] = []
+    const route: Array<[number, number]> = []
+
+    if (analysis.hasStartGps) {
+      const lat = record.latitude as number
+      const lng = record.longitude as number
+      pins.push({
+        id: `start-${record.id}`,
+        lat,
+        lng,
+        title: `Check-In · ${record.userName}`,
+        subtitle: activeStartPlace?.label || record.location || "Start-of-Shift Site",
+        detail: record.location && activeStartPlace?.label && record.location !== activeStartPlace.label
+          ? `Reported site: ${record.location}`
+          : undefined,
+        timestamp: `${record.date} · ${formatExactTime(record.checkIn)}`,
+        badgeText: "Start of Shift",
+        variant: "start",
+      })
+      route.push([lat, lng])
+    }
+
+    if (record.dutyTimeline && record.dutyTimeline.length > 1) {
+      record.dutyTimeline.forEach((evt, idx) => {
+        if (typeof evt.latitude === "number" && typeof evt.longitude === "number") {
+          // Skip if identical to check-in point at index 0
+          if (
+            idx === 0 &&
+            analysis.hasStartGps &&
+            Math.abs(evt.latitude - (record.latitude as number)) < 0.00005 &&
+            Math.abs(evt.longitude - (record.longitude as number)) < 0.00005
+          ) {
+            return
+          }
+          const modeLabel =
+            evt.mode === "emergency_callout"
+              ? "Emergency Call-Out"
+              : evt.mode === "field_work"
+                ? "Field Work"
+                : "Office Shift"
+          pins.push({
+            id: `timeline-${record.id}-${idx}`,
+            lat: evt.latitude,
+            lng: evt.longitude,
+            title: `Stop ${idx + 1}: ${modeLabel}`,
+            subtitle: evt.location || "Mid-Shift Transition",
+            detail: evt.note || undefined,
+            timestamp: formatExactTime(evt.timestamp),
+            badgeText: `Transition #${idx + 1}`,
+            variant: evt.mode === "emergency_callout" ? "emergency" : "waypoint",
+            stepNumber: idx + 1,
+          })
+          route.push([evt.latitude, evt.longitude])
+        }
+      })
+    }
+
+    if (analysis.completed && analysis.hasEndGps) {
+      const lat = record.checkOutLatitude as number
+      const lng = record.checkOutLongitude as number
+      pins.push({
+        id: `end-${record.id}`,
+        lat,
+        lng,
+        title: `Field Clock-Out · ${record.userName}`,
+        subtitle: activeEndPlace?.label || record.checkOutLocation || record.location || "End-of-Day Field Site",
+        detail:
+          record.checkOutLocation && activeEndPlace?.label && record.checkOutLocation !== activeEndPlace.label
+            ? `Reported site: ${record.checkOutLocation}`
+            : undefined,
+        timestamp: `${record.date} · ${formatExactTime(record.checkOut)}`,
+        badgeText: "End-of-Day Pin",
+        variant: "end",
+      })
+      route.push([lat, lng])
+    }
+
+    return { pins, route }
+  }, [activeItem, activeStartPlace, activeEndPlace])
+
   const handleReviewDecision = async (record: AttendanceRecord, decision: "approved" | "rejected") => {
     if (!profile || readOnly) return
     setSubmitting(true)
@@ -477,16 +629,30 @@ export function SupervisorFieldInspector({
                 {readOnly && " (Read-only system oversight view)"}
               </CardDescription>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void loadData()}
-              disabled={loading}
-              className="self-start lg:self-auto whitespace-nowrap shrink-0"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
-              Refresh Shifts
-            </Button>
+            <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+              <Button
+                variant={showTeamMap ? "default" : "outline"}
+                size="sm"
+                onClick={() => setShowTeamMap((prev) => !prev)}
+                className={cn(
+                  "whitespace-nowrap shrink-0",
+                  showTeamMap && "bg-[#4682B4] hover:bg-[#3A6D99] text-white",
+                )}
+              >
+                <MapIcon className="h-3.5 w-3.5 mr-1.5" />
+                {showTeamMap ? "Hide Team Map" : "Live Team Map"}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void loadData()}
+                disabled={loading}
+                className="whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
+                Refresh Shifts
+              </Button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 mt-4 border-t border-slate-100">
@@ -601,6 +767,34 @@ export function SupervisorFieldInspector({
           </div>
         </CardContent>
       </Card>
+
+      {/* Live Accra West OpenStreetMap Team Field Overview */}
+      {showTeamMap && !loading && (
+        <Card className="border-slate-200 shadow-none">
+          <CardHeader className="py-3 px-4 border-b border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-sm text-navy flex items-center gap-2">
+                  <MapIcon className="h-4 w-4 text-[#4682B4]" />
+                  Accra West Live Field Operations Map (OpenStreetMap)
+                </CardTitle>
+                <CardDescription className="text-xs mt-0.5">
+                  Showing {teamMapPins.length} GPS-tagged shift{teamMapPins.length === 1 ? "" : "s"} in current filter
+                  around ECG Avenor HQ 500m geofence. Click any pin to inspect that worker.
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="p-3">
+            <OsmMapView
+              pins={teamMapPins}
+              showHqGeofence={true}
+              height={260}
+              emptyMessage="No GPS-tagged field shifts match the current filter."
+            />
+          </CardContent>
+        </Card>
+      )}
 
       {/* Split Master-Detail Inspection Workbench */}
       {loading ? (
@@ -885,30 +1079,53 @@ export function SupervisorFieldInspector({
 
                 {/* Section 2: Start vs. End-of-Day Field GPS Coordinates */}
                 <div className="space-y-2.5">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    2. Start-of-Shift &amp; End-of-Day Field GPS Audit
-                  </h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      2. Start-of-Shift &amp; End-of-Day Field GPS Audit
+                    </h3>
+                    <span className="text-[11px] text-slate-500">
+                      Interactive OpenStreetMap · 500m Avenor HQ Geofence
+                    </span>
+                  </div>
+
+                  {/* Interactive Shift Route Map */}
+                  <OsmMapView
+                    pins={activeShiftMapData.pins}
+                    routeCoordinates={activeShiftMapData.route}
+                    showHqGeofence={true}
+                    height={250}
+                    emptyMessage="No GPS coordinates captured for this shift."
+                  />
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     {/* Start Pin */}
                     <div className="rounded-lg border border-slate-200 p-3.5 space-y-1.5">
                       <p className="font-semibold text-slate-700 inline-flex items-center gap-1.5">
-                        <MapPin className="h-3.5 w-3.5 text-steel-blue" />
+                        <MapPin className="h-3.5 w-3.5 text-emerald-600" />
                         Start-of-Shift Site
                       </p>
                       <p className="font-medium text-navy">{activeItem.record.location || "Not specified"}</p>
                       {activeItem.analysis.hasStartGps ? (
                         <>
+                          {activeStartPlace && !activeStartPlace.fallback && (
+                            <p className="text-[11px] font-medium text-emerald-700">
+                              OSM Street / Area: {activeStartPlace.label}
+                            </p>
+                          )}
                           <p className="font-mono tabular-nums text-[11px] text-slate-600">
                             {(activeItem.record.latitude as number).toFixed(6)},{" "}
                             {(activeItem.record.longitude as number).toFixed(6)}
                           </p>
                           <a
-                            href={`https://www.google.com/maps?q=${activeItem.record.latitude},${activeItem.record.longitude}`}
+                            href={getOsmExternalUrl(
+                              activeItem.record.latitude as number,
+                              activeItem.record.longitude as number,
+                            )}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[11px] font-medium text-steel-blue hover:underline"
                           >
-                            Open Check-In Pin in Maps <ExternalLink className="h-3 w-3" />
+                            Open Check-In Pin in OpenStreetMap <ExternalLink className="h-3 w-3" />
                           </a>
                         </>
                       ) : (
@@ -919,7 +1136,7 @@ export function SupervisorFieldInspector({
                     {/* End-of-Day Field Pin */}
                     <div className="rounded-lg border border-slate-200 p-3.5 space-y-1.5">
                       <p className="font-semibold text-slate-700 inline-flex items-center gap-1.5">
-                        <Navigation className="h-3.5 w-3.5 text-sky-700" />
+                        <Navigation className="h-3.5 w-3.5 text-red-600" />
                         End-of-Day Field Clock-Out
                       </p>
                       {activeItem.analysis.completed ? (
@@ -929,17 +1146,25 @@ export function SupervisorFieldInspector({
                           </p>
                           {activeItem.analysis.hasEndGps ? (
                             <>
+                              {activeEndPlace && !activeEndPlace.fallback && (
+                                <p className="text-[11px] font-medium text-sky-700">
+                                  OSM Street / Area: {activeEndPlace.label}
+                                </p>
+                              )}
                               <p className="font-mono tabular-nums text-[11px] text-sky-800">
                                 {(activeItem.record.checkOutLatitude as number).toFixed(6)},{" "}
                                 {(activeItem.record.checkOutLongitude as number).toFixed(6)}
                               </p>
                               <a
-                                href={`https://www.google.com/maps?q=${activeItem.record.checkOutLatitude},${activeItem.record.checkOutLongitude}`}
+                                href={getOsmExternalUrl(
+                                  activeItem.record.checkOutLatitude as number,
+                                  activeItem.record.checkOutLongitude as number,
+                                )}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-700 hover:underline"
                               >
-                                Verify End-of-Day Pin in Maps <ExternalLink className="h-3 w-3" />
+                                Verify End-of-Day Pin in OpenStreetMap <ExternalLink className="h-3 w-3" />
                               </a>
                             </>
                           ) : (
@@ -1036,12 +1261,12 @@ export function SupervisorFieldInspector({
                                       {evt.latitude.toFixed(6)}, {evt.longitude.toFixed(6)}
                                     </span>
                                     <a
-                                      href={`https://www.google.com/maps?q=${evt.latitude},${evt.longitude}`}
+                                      href={getOsmExternalUrl(evt.latitude, evt.longitude)}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="inline-flex items-center gap-1 font-medium text-steel-blue hover:underline"
                                     >
-                                      Open Pin <ExternalLink className="h-3 w-3" />
+                                      Open Pin in OSM <ExternalLink className="h-3 w-3" />
                                     </a>
                                   </div>
                                 )}

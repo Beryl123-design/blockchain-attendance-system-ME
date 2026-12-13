@@ -54,6 +54,8 @@ import {
   DEFAULT_DESIGNATED_BREAK_SECONDS,
 } from "@/lib/attendance-utils"
 import { useAuth } from "@/components/auth-provider"
+import { OsmMapView } from "@/components/osm-map-view"
+import { reverseGeocodeCoords, useReverseGeocode } from "@/lib/osm-geocoder"
 
 interface TimeTrackingProps {
   employeeRole: "executive" | "department_head" | "employee" | "supervisor" | "hr" | "admin"
@@ -175,6 +177,14 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
   const [capturingSwitchGps, setCapturingSwitchGps] = useState(false)
   const [switchGpsError, setSwitchGpsError] = useState<string | null>(null)
 
+  // Live OpenStreetMap reverse-geocoded place labels for captured GPS coordinates
+  const { place: checkInOsmPlace } = useReverseGeocode(latitude, longitude, latitude !== null && longitude !== null)
+  const { place: switchOsmPlace } = useReverseGeocode(
+    switchLatitude,
+    switchLongitude,
+    switchLatitude !== null && switchLongitude !== null,
+  )
+
   // Clock-out modal state
   const [clockOutDialogOpen, setClockOutDialogOpen] = useState(false)
   const [clockOutMethod, setClockOutMethod] = useState<"office" | "field">("office")
@@ -188,6 +198,11 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
   const [capturingCheckOutGps, setCapturingCheckOutGps] = useState(false)
   const [checkOutGpsError, setCheckOutGpsError] = useState<string | null>(null)
   const [confirmPostCloseOvertime, setConfirmPostCloseOvertime] = useState(true)
+  const { place: checkOutOsmPlace } = useReverseGeocode(
+    checkOutLatitude,
+    checkOutLongitude,
+    checkOutLatitude !== null && checkOutLongitude !== null,
+  )
 
   const [currentDateLabel, setCurrentDateLabel] = useState("")
   const [busy, setBusy] = useState(false)
@@ -335,12 +350,28 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
           setManualOutLng(lng.toFixed(6))
           setCapturingCheckOutGps(false)
         }
-        if (!silent) {
-          toast({
-            title: "GPS Coordinates Captured",
-            description: `Pinned ${lat.toFixed(5)}, ${lng.toFixed(5)} for on-chain verification.`,
-          })
-        }
+
+        // Automatically look up readable Accra street/area name via free OpenStreetMap Nominatim
+        void reverseGeocodeCoords(lat, lng).then((place) => {
+          const areaLabel = place && !place.fallback ? place.label : null
+          if (areaLabel) {
+            if (target === "checkin") {
+              setLocationInput((prev) => (!prev.trim() ? areaLabel : prev))
+            } else if (target === "switch") {
+              setSwitchLocationInput((prev) => (!prev.trim() ? areaLabel : prev))
+            } else {
+              setCheckOutLocationInput((prev) => (!prev.trim() ? areaLabel : prev))
+            }
+          }
+          if (!silent) {
+            toast({
+              title: "GPS Coordinates Captured",
+              description: areaLabel
+                ? `Pinned ${areaLabel} (${lat.toFixed(5)}, ${lng.toFixed(5)}) via OpenStreetMap.`
+                : `Pinned ${lat.toFixed(5)}, ${lng.toFixed(5)} for on-chain verification.`,
+            })
+          }
+        })
       },
       (err) => {
         const msg =
@@ -1656,6 +1687,47 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
 
               {gpsError && <p className="text-xs text-amber-700">{gpsError}</p>}
 
+              {latitude !== null && longitude !== null && (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-emerald-700 inline-flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 shrink-0" />
+                      {checkInOsmPlace && !checkInOsmPlace.fallback
+                        ? `OpenStreetMap Location: ${checkInOsmPlace.label}`
+                        : `Live GPS Pin: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`}
+                    </span>
+                    {checkInOsmPlace && !checkInOsmPlace.fallback && locationInput !== checkInOsmPlace.label && (
+                      <button
+                        type="button"
+                        onClick={() => setLocationInput(checkInOsmPlace.label)}
+                        className="text-[11px] font-medium text-steel-blue hover:underline"
+                      >
+                        Use as site name
+                      </button>
+                    )}
+                  </div>
+                  <OsmMapView
+                    pins={[
+                      {
+                        id: "checkin-preview",
+                        lat: latitude,
+                        lng: longitude,
+                        title: locationInput.trim() || "Check-In Location",
+                        subtitle:
+                          checkInOsmPlace && !checkInOsmPlace.fallback
+                            ? checkInOsmPlace.label
+                            : "Live GPS Check-In Pin",
+                        badgeText: "Your Pin",
+                        variant: selectedDutyMode === "emergency_callout" ? "emergency" : "start",
+                      },
+                    ]}
+                    showHqGeofence={true}
+                    height={175}
+                    showLegend={true}
+                  />
+                </div>
+              )}
+
               {selectedDutyMode !== "office" && (
                 <div className="space-y-1.5">
                   <Label htmlFor="faultNote" className="text-xs font-medium text-slate-700">
@@ -1940,6 +2012,66 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
               )}
 
               {checkOutGpsError && <p className="text-xs text-amber-700">{checkOutGpsError}</p>}
+
+              {checkOutLatitude !== null && checkOutLongitude !== null && (
+                <div className="pt-1 space-y-1.5">
+                  {checkOutOsmPlace && !checkOutOsmPlace.fallback && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-medium text-sky-700">
+                        OSM Area: {checkOutOsmPlace.label}
+                      </span>
+                      {checkOutLocationInput !== checkOutOsmPlace.label && (
+                        <button
+                          type="button"
+                          onClick={() => setCheckOutLocationInput(checkOutOsmPlace.label)}
+                          className="font-medium text-steel-blue hover:underline"
+                        >
+                          Use as site name
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <OsmMapView
+                    pins={[
+                      ...(latitude !== null && longitude !== null
+                        ? [
+                            {
+                              id: "checkout-modal-start",
+                              lat: latitude,
+                              lng: longitude,
+                              title: "Start-of-Shift Pin",
+                              subtitle: locationInput || "Check-In Site",
+                              variant: "start" as const,
+                            },
+                          ]
+                        : []),
+                      {
+                        id: "checkout-modal-end",
+                        lat: checkOutLatitude,
+                        lng: checkOutLongitude,
+                        title: checkOutLocationInput.trim() || "End-of-Day Clock-Out Pin",
+                        subtitle:
+                          checkOutOsmPlace && !checkOutOsmPlace.fallback
+                            ? checkOutOsmPlace.label
+                            : "Verified End-of-Day GPS Pin",
+                        badgeText: "Clock-Out",
+                        variant: "end",
+                      },
+                    ]}
+                    routeCoordinates={
+                      latitude !== null && longitude !== null
+                        ? [
+                            [latitude, longitude],
+                            [checkOutLatitude, checkOutLongitude],
+                          ]
+                        : undefined
+                    }
+                    showHqGeofence={true}
+                    height={155}
+                    showLegend={true}
+                  />
+                </div>
+              )}
             </div>
 
             {clockOutMethod === "field" && (
@@ -2113,6 +2245,45 @@ export function TimeTracking({ employeeRole, onAttendanceChange, officeOnly = fa
                 )}
               </div>
               {switchGpsError && <p className="text-xs text-amber-700">{switchGpsError}</p>}
+
+              {switchLatitude !== null && switchLongitude !== null && (
+                <div className="pt-1 space-y-1.5">
+                  {switchOsmPlace && !switchOsmPlace.fallback && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-medium text-emerald-700">
+                        OSM Area: {switchOsmPlace.label}
+                      </span>
+                      {switchLocationInput !== switchOsmPlace.label && (
+                        <button
+                          type="button"
+                          onClick={() => setSwitchLocationInput(switchOsmPlace.label)}
+                          className="font-medium text-steel-blue hover:underline"
+                        >
+                          Use as destination
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <OsmMapView
+                    pins={[
+                      {
+                        id: "switch-preview",
+                        lat: switchLatitude,
+                        lng: switchLongitude,
+                        title: switchLocationInput.trim() || "Mid-Shift Switch Pin",
+                        subtitle:
+                          switchOsmPlace && !switchOsmPlace.fallback
+                            ? switchOsmPlace.label
+                            : "Mid-Shift GPS Pin",
+                        variant: switchTargetMode === "emergency_callout" ? "emergency" : "waypoint",
+                      },
+                    ]}
+                    showHqGeofence={true}
+                    height={145}
+                    showLegend={false}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">

@@ -18,6 +18,7 @@ import {
   Link2,
   UserCheck,
   AlertTriangle,
+  Map as MapIcon,
 } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -51,6 +52,8 @@ import {
   type AttendanceRecord,
 } from "@/lib/api-client"
 import { departmentsMatch, normalizeDepartmentName, supportsWorkOrders } from "@/lib/departments"
+import { OsmMapView, type OsmMapPin } from "@/components/osm-map-view"
+import { getOsmExternalUrl, reverseGeocodeCoords, useReverseGeocode } from "@/lib/osm-geocoder"
 
 interface WorkOrdersPanelProps {
   mode: "supervisor" | "employee" | "admin"
@@ -124,6 +127,14 @@ export function WorkOrdersPanel({ mode, department, teamMembers, onChanged }: Wo
   const [capturingCompleteGps, setCapturingCompleteGps] = useState(false)
   const [completeGpsError, setCompleteGpsError] = useState<string | null>(null)
   const [selectedShiftId, setSelectedShiftId] = useState<string>("auto")
+  const [showDispatchMap, setShowDispatchMap] = useState(true)
+
+  const { place: createOsmPlace } = useReverseGeocode(targetLat, targetLng, targetLat !== null && targetLng !== null)
+  const { place: completeOsmPlace } = useReverseGeocode(
+    completionLat,
+    completionLng,
+    completionLat !== null && completionLng !== null,
+  )
 
   const canCreate = mode === "supervisor" || mode === "admin"
   const scopedDept = normalizeDepartmentName(department || profile?.department)
@@ -211,12 +222,20 @@ export function WorkOrdersPanel({ mode, department, teamMembers, onChanged }: Wo
           setCompletionLng(lng)
           setCapturingCompleteGps(false)
         }
-        if (!silent) {
-          toast({
-            title: "GPS Coordinates Pinned",
-            description: `Captured ${lat.toFixed(5)}, ${lng.toFixed(5)}.`,
-          })
-        }
+        void reverseGeocodeCoords(lat, lng).then((place) => {
+          const areaLabel = place && !place.fallback ? place.label : null
+          if (target === "create" && areaLabel) {
+            setLocation((prev) => (!prev.trim() ? areaLabel : prev))
+          }
+          if (!silent) {
+            toast({
+              title: "GPS Coordinates Pinned",
+              description: areaLabel
+                ? `Pinned ${areaLabel} (${lat.toFixed(5)}, ${lng.toFixed(5)}) via OpenStreetMap.`
+                : `Captured ${lat.toFixed(5)}, ${lng.toFixed(5)}.`,
+            })
+          }
+        })
       },
       () => {
         if (target === "create") {
@@ -517,6 +536,15 @@ export function WorkOrdersPanel({ mode, department, teamMembers, onChanged }: Wo
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant={showDispatchMap ? "default" : "outline"}
+                size="sm"
+                onClick={() => setShowDispatchMap((prev) => !prev)}
+                className={cn(showDispatchMap && "bg-[#4682B4] hover:bg-[#3A6D99] text-white")}
+              >
+                <MapIcon className="h-3.5 w-3.5 mr-1.5" />
+                {showDispatchMap ? "Hide Dispatch Map" : "Dispatch Map"}
+              </Button>
               <Button variant="outline" size="sm" onClick={() => void loadData()} disabled={loading}>
                 <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
                 Refresh
@@ -595,6 +623,58 @@ export function WorkOrdersPanel({ mode, department, teamMembers, onChanged }: Wo
             </div>
           </div>
 
+          {/* Accra West OpenStreetMap Work Orders Dispatch Map */}
+          {showDispatchMap && !loading && (() => {
+            const mapPins: OsmMapPin[] = []
+            for (const order of filteredOrders) {
+              const hasCompGps =
+                order.status === "completed" &&
+                typeof order.completionLatitude === "number" &&
+                typeof order.completionLongitude === "number"
+              const hasSiteGps = typeof order.latitude === "number" && typeof order.longitude === "number"
+              if (!hasCompGps && !hasSiteGps) continue
+
+              const lat = hasCompGps ? (order.completionLatitude as number) : (order.latitude as number)
+              const lng = hasCompGps ? (order.completionLongitude as number) : (order.longitude as number)
+              const variant =
+                order.status === "completed"
+                  ? "start"
+                  : order.priority === "critical" || order.priority === "high"
+                    ? "emergency"
+                    : "workorder"
+
+              mapPins.push({
+                id: `wo-${order.id}`,
+                lat,
+                lng,
+                title: `${order.ticketNumber} · ${order.title}`,
+                subtitle: `${order.location} · Assigned to ${order.assignedToName}`,
+                detail: `${PRIORITY_STYLES[order.priority].label} Priority · ${STATUS_STYLES[order.status].label}`,
+                timestamp: order.dueDate ? `Due ${order.dueDate}` : undefined,
+                badgeText: order.status === "completed" ? "Completed" : order.category,
+                variant,
+              })
+            }
+
+            return (
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                  <span className="font-medium text-navy inline-flex items-center gap-1.5">
+                    <MapIcon className="h-3.5 w-3.5 text-[#4682B4]" />
+                    Accra West Dispatch Map ({mapPins.length} GPS-tagged ticket{mapPins.length === 1 ? "" : "s"})
+                  </span>
+                  <span className="text-[11px] text-slate-500">Free OpenStreetMap · Avenor HQ 500m Geofence</span>
+                </div>
+                <OsmMapView
+                  pins={mapPins}
+                  showHqGeofence={true}
+                  height={240}
+                  emptyMessage="No GPS-tagged work orders in this view yet. Pin GPS when dispatching or completing jobs."
+                />
+              </div>
+            )
+          })()}
+
           {loading ? (
             <div className="py-12 flex items-center justify-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -655,12 +735,12 @@ export function WorkOrdersPanel({ mode, department, teamMembers, onChanged }: Wo
                             <span className="font-medium text-navy">{order.location}</span>
                             {typeof order.latitude === "number" && typeof order.longitude === "number" && (
                               <a
-                                href={`https://www.google.com/maps?q=${order.latitude},${order.longitude}`}
+                                href={getOsmExternalUrl(order.latitude, order.longitude)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-0.5 font-mono text-[11px] text-steel-blue hover:underline ml-1"
                               >
-                                Site Pin <ExternalLink className="h-3 w-3" />
+                                OpenStreetMap Pin <ExternalLink className="h-3 w-3" />
                               </a>
                             )}
                           </span>
@@ -750,13 +830,13 @@ export function WorkOrdersPanel({ mode, department, teamMembers, onChanged }: Wo
                           {typeof order.completionLatitude === "number" &&
                             typeof order.completionLongitude === "number" && (
                               <a
-                                href={`https://www.google.com/maps?q=${order.completionLatitude},${order.completionLongitude}`}
+                                href={getOsmExternalUrl(order.completionLatitude, order.completionLongitude)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-800 hover:underline"
                               >
                                 <Navigation className="h-3 w-3" />
-                                {order.completionLatitude.toFixed(5)}, {order.completionLongitude.toFixed(5)}
+                                {order.completionLatitude.toFixed(5)}, {order.completionLongitude.toFixed(5)} (OSM)
                                 <ExternalLink className="h-3 w-3" />
                               </a>
                             )}
@@ -915,6 +995,53 @@ export function WorkOrdersPanel({ mode, department, teamMembers, onChanged }: Wo
             </div>
 
             <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                <span>
+                  {createOsmPlace && !createOsmPlace.fallback
+                    ? `Pinned Area: ${createOsmPlace.label}`
+                    : "Click anywhere on the Accra West map to drop a site pin"}
+                </span>
+                {createOsmPlace && !createOsmPlace.fallback && location !== createOsmPlace.label && (
+                  <button
+                    type="button"
+                    onClick={() => setLocation(createOsmPlace.label)}
+                    className="font-medium text-steel-blue hover:underline"
+                  >
+                    Use as site name
+                  </button>
+                )}
+              </div>
+              <OsmMapView
+                pins={
+                  targetLat !== null && targetLng !== null
+                    ? [
+                        {
+                          id: "wo-create-pin",
+                          lat: targetLat,
+                          lng: targetLng,
+                          title: title.trim() || "New Work Order Site",
+                          subtitle: createOsmPlace?.label || location.trim() || "Selected GPS Site",
+                          variant: priority === "critical" || priority === "high" ? "emergency" : "workorder",
+                        },
+                      ]
+                    : []
+                }
+                showHqGeofence={true}
+                height={155}
+                showLegend={false}
+                onPickLocation={(lat, lng) => {
+                  setTargetLat(lat)
+                  setTargetLng(lng)
+                  void reverseGeocodeCoords(lat, lng).then((place) => {
+                    if (place && !place.fallback) {
+                      setLocation((prev) => (!prev.trim() ? place.label : prev))
+                    }
+                  })
+                }}
+              />
+            </div>
+
+            <div className="space-y-1.5">
               <Label htmlFor="woDesc" className="text-xs font-medium">
                 Scope of Work &amp; Safety Instructions
               </Label>
@@ -1016,6 +1143,33 @@ export function WorkOrdersPanel({ mode, department, teamMembers, onChanged }: Wo
                 )}
               </div>
               {completeGpsError && <p className="text-[11px] text-amber-700">{completeGpsError}</p>}
+              {completionLat !== null && completionLng !== null && (
+                <div className="space-y-1.5 pt-1">
+                  {completeOsmPlace && !completeOsmPlace.fallback && (
+                    <p className="text-[11px] font-medium text-emerald-700">
+                      OSM Area: {completeOsmPlace.label}
+                    </p>
+                  )}
+                  <OsmMapView
+                    pins={[
+                      {
+                        id: "wo-complete-pin",
+                        lat: completionLat,
+                        lng: completionLng,
+                        title: completingOrder?.ticketNumber || "Completion GPS Pin",
+                        subtitle:
+                          completeOsmPlace && !completeOsmPlace.fallback
+                            ? completeOsmPlace.label
+                            : completingOrder?.location || "Field Completion Site",
+                        variant: "start",
+                      },
+                    ]}
+                    showHqGeofence={true}
+                    height={145}
+                    showLegend={false}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">

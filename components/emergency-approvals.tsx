@@ -15,6 +15,7 @@ import {
   AlertCircle,
   Navigation,
   Radio,
+  Map as MapIcon,
 } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -28,6 +29,23 @@ import {
   type AttendanceRecord,
 } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
+import { OsmMapView, type OsmMapPin } from "@/components/osm-map-view"
+import { getOsmExternalUrl, useReverseGeocode } from "@/lib/osm-geocoder"
+
+function OsmAddressBadge({ lat, lng, tone = "emerald" }: { lat?: number; lng?: number; tone?: "emerald" | "sky" }) {
+  const { place } = useReverseGeocode(lat, lng, typeof lat === "number" && typeof lng === "number")
+  if (!place || place.fallback) return null
+  return (
+    <p
+      className={cn(
+        "text-[11px] font-medium",
+        tone === "emerald" ? "text-emerald-700" : "text-sky-700",
+      )}
+    >
+      OSM Area: {place.label}
+    </p>
+  )
+}
 
 interface FieldApprovalQueueProps {
   departmentFilter?: string
@@ -119,6 +137,7 @@ export function FieldApprovalQueue({ departmentFilter, onReviewed }: FieldApprov
   const [comments, setComments] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [submittingId, setSubmittingId] = useState<string | null>(null)
+  const [openMapIds, setOpenMapIds] = useState<Record<string, boolean>>({})
 
   const loadRecords = useCallback(async () => {
     if (!profile) return
@@ -555,22 +574,23 @@ export function FieldApprovalQueue({ departmentFilter, onReviewed }: FieldApprov
                     {/* Column 2: Check-In Location & GPS */}
                     <div className="space-y-1.5">
                       <span className="font-semibold text-slate-600 inline-flex items-center gap-1.5">
-                        <MapPin className="h-3.5 w-3.5 text-steel-blue" />
+                        <MapPin className="h-3.5 w-3.5 text-emerald-600" />
                         Start-of-Shift Location
                       </span>
                       <p className="text-navy font-medium">{record.location || "Not specified"}</p>
                       {hasInGps ? (
                         <div className="space-y-1">
+                          <OsmAddressBadge lat={record.latitude} lng={record.longitude} tone="emerald" />
                           <p className="font-mono tabular-nums text-[11px] text-slate-600">
                             {(record.latitude as number).toFixed(5)}, {(record.longitude as number).toFixed(5)}
                           </p>
                           <a
-                            href={`https://www.google.com/maps?q=${record.latitude},${record.longitude}`}
+                            href={getOsmExternalUrl(record.latitude as number, record.longitude as number)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-[11px] font-medium text-steel-blue hover:underline"
                           >
-                            View Check-In Pin <ExternalLink className="h-3 w-3" />
+                            View Check-In Pin in OSM <ExternalLink className="h-3 w-3" />
                           </a>
                         </div>
                       ) : (
@@ -581,7 +601,7 @@ export function FieldApprovalQueue({ departmentFilter, onReviewed }: FieldApprov
                     {/* Column 3: End-of-Day Field Clock-Out GPS */}
                     <div className="space-y-1.5">
                       <span className="font-semibold text-slate-600 inline-flex items-center gap-1.5">
-                        <Navigation className="h-3.5 w-3.5 text-sky-700" />
+                        <Navigation className="h-3.5 w-3.5 text-red-600" />
                         End-of-Day Field Clock-Out
                       </span>
                       {completed ? (
@@ -591,18 +611,26 @@ export function FieldApprovalQueue({ departmentFilter, onReviewed }: FieldApprov
                           </p>
                           {hasOutGps ? (
                             <div className="space-y-1">
+                              <OsmAddressBadge
+                                lat={record.checkOutLatitude}
+                                lng={record.checkOutLongitude}
+                                tone="sky"
+                              />
                               <p className="font-mono tabular-nums text-[11px] text-sky-800">
                                 {(record.checkOutLatitude as number).toFixed(5)},{" "}
                                 {(record.checkOutLongitude as number).toFixed(5)}
                               </p>
                               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                                 <a
-                                  href={`https://www.google.com/maps?q=${record.checkOutLatitude},${record.checkOutLongitude}`}
+                                  href={getOsmExternalUrl(
+                                    record.checkOutLatitude as number,
+                                    record.checkOutLongitude as number,
+                                  )}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-700 hover:underline"
                                 >
-                                  Verify End-of-Day Pin <ExternalLink className="h-3 w-3" />
+                                  Verify End-of-Day Pin in OSM <ExternalLink className="h-3 w-3" />
                                 </a>
                                 {distanceKm !== null && (
                                   <span className="text-[11px] font-mono tabular-nums text-slate-500">
@@ -626,6 +654,97 @@ export function FieldApprovalQueue({ departmentFilter, onReviewed }: FieldApprov
                       )}
                     </div>
                   </div>
+
+                  {/* Interactive OpenStreetMap Shift Preview Toggle */}
+                  {(hasInGps || hasOutGps) && (
+                    <div className="space-y-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs border-[#4682B4]/40 text-navy hover:bg-sky-50"
+                        onClick={() =>
+                          setOpenMapIds((prev) => ({
+                            ...prev,
+                            [record.id]: !prev[record.id],
+                          }))
+                        }
+                      >
+                        <MapIcon className="h-3.5 w-3.5 mr-1.5 text-[#4682B4]" />
+                        {openMapIds[record.id] ? "Hide OpenStreetMap Route" : "Inspect GPS Route on OpenStreetMap"}
+                      </Button>
+
+                      {openMapIds[record.id] &&
+                        (() => {
+                          const pins: OsmMapPin[] = []
+                          const route: Array<[number, number]> = []
+                          if (hasInGps) {
+                            const lat = record.latitude as number
+                            const lng = record.longitude as number
+                            pins.push({
+                              id: `app-in-${record.id}`,
+                              lat,
+                              lng,
+                              title: `Check-In · ${record.userName}`,
+                              subtitle: record.location || "Start-of-Shift Site",
+                              timestamp: `${record.date} · ${formatExactTimestamp(record.checkIn)}`,
+                              badgeText: "Start of Shift",
+                              variant: "start",
+                            })
+                            route.push([lat, lng])
+                          }
+                          if (record.dutyTimeline && record.dutyTimeline.length > 1) {
+                            record.dutyTimeline.forEach((evt, idx) => {
+                              if (typeof evt.latitude === "number" && typeof evt.longitude === "number") {
+                                if (
+                                  idx === 0 &&
+                                  hasInGps &&
+                                  Math.abs(evt.latitude - (record.latitude as number)) < 0.00005 &&
+                                  Math.abs(evt.longitude - (record.longitude as number)) < 0.00005
+                                ) {
+                                  return
+                                }
+                                pins.push({
+                                  id: `app-mid-${record.id}-${idx}`,
+                                  lat: evt.latitude,
+                                  lng: evt.longitude,
+                                  title: `Mid-Shift Stop ${idx + 1}`,
+                                  subtitle: evt.location || evt.mode,
+                                  timestamp: formatExactTimestamp(evt.timestamp),
+                                  variant: evt.mode === "emergency_callout" ? "emergency" : "waypoint",
+                                  stepNumber: idx + 1,
+                                })
+                                route.push([evt.latitude, evt.longitude])
+                              }
+                            })
+                          }
+                          if (completed && hasOutGps) {
+                            const lat = record.checkOutLatitude as number
+                            const lng = record.checkOutLongitude as number
+                            pins.push({
+                              id: `app-out-${record.id}`,
+                              lat,
+                              lng,
+                              title: `Field Clock-Out · ${record.userName}`,
+                              subtitle: record.checkOutLocation || record.location || "End-of-Day Site",
+                              timestamp: `${record.date} · ${formatExactTimestamp(record.checkOut)}`,
+                              badgeText: "End-of-Day Pin",
+                              variant: "end",
+                            })
+                            route.push([lat, lng])
+                          }
+
+                          return (
+                            <OsmMapView
+                              pins={pins}
+                              routeCoordinates={route}
+                              showHqGeofence={true}
+                              height={220}
+                            />
+                          )
+                        })()}
+                    </div>
+                  )}
 
                   {/* Secondary Meta Row: Assignment Note & On-Chain Proof */}
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">

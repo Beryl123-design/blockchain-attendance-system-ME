@@ -29,6 +29,7 @@ import {
   type AttendanceRecord,
 } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
+import { getOsmExternalUrl } from "@/lib/osm-geocoder"
 
 export function AttendanceHistory() {
   const { profile } = useAuth()
@@ -304,9 +305,15 @@ export function AttendanceHistory() {
                             <MapPin className="h-3 w-3 text-steel-blue shrink-0" />
                             <span className="truncate max-w-[160px]">{record.location || "Check-In GPS"}</span>
                             {typeof record.latitude === "number" && typeof record.longitude === "number" && (
-                              <span className="font-mono text-[10px] text-muted-foreground">
+                              <a
+                                href={getOsmExternalUrl(record.latitude, record.longitude)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-mono text-[10px] text-steel-blue hover:underline inline-flex items-center gap-0.5"
+                              >
                                 ({record.latitude.toFixed(4)}, {record.longitude.toFixed(4)})
-                              </span>
+                                <ExternalLink className="h-2.5 w-2.5" />
+                              </a>
                             )}
                           </div>
                         )}
@@ -318,9 +325,15 @@ export function AttendanceHistory() {
                             <span>Out: {record.checkOutLocation || "Field"}</span>
                             {typeof record.checkOutLatitude === "number" &&
                               typeof record.checkOutLongitude === "number" && (
-                                <span className="font-mono text-[10px]">
+                                <a
+                                  href={getOsmExternalUrl(record.checkOutLatitude, record.checkOutLongitude)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-mono text-[10px] text-sky-700 hover:underline inline-flex items-center gap-0.5"
+                                >
                                   ({record.checkOutLatitude.toFixed(4)}, {record.checkOutLongitude.toFixed(4)})
-                                </span>
+                                  <ExternalLink className="h-2.5 w-2.5" />
+                                </a>
                               )}
                           </div>
                         )}

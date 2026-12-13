@@ -974,17 +974,89 @@ async function writeIfMissing(
   return true
 }
 
-const ACCRA_WEST_SITES: Record<string, { label: string; lat: number; lng: number }> = {
-  Engineering: { label: "Achimota Bulk Supply Point", lat: 5.6122, lng: -0.2286 },
-  Operations: { label: "Kaneshie Primary Substation", lat: 5.5681, lng: -0.2335 },
-  Distribution: { label: "Odorkor 11kV Feeder Line", lat: 5.5819, lng: -0.2647 },
-  "Technical Services": { label: "Dansoman Ring Main Unit 04", lat: 5.5416, lng: -0.2622 },
-  Metering: { label: "Abeka Lapaz Commercial Cluster", lat: 5.6034, lng: -0.2498 },
-  "Customer Service": { label: "Darkuman Service Zone B", lat: 5.5892, lng: -0.2584 },
-  "Health, Safety & Environment (HSE)": { label: "Weija Grid Corridor Audit Site", lat: 5.5567, lng: -0.3241 },
+async function upsertSeedDoc(
+  collectionName: string,
+  docId: string,
+  data: Record<string, unknown>,
+): Promise<boolean> {
+  const db = getFirebaseDb()
+  const ref = doc(db, collectionName, docId)
+  const snap = await getDoc(ref)
+  await setDoc(
+    ref,
+    {
+      ...data,
+      ...(snap.exists() ? {} : { createdAt: serverTimestamp() }),
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true },
+  )
+  return !snap.exists()
 }
 
-const AVENOR_OFFICE = { label: "ECG Accra West Regional Office (Avenor)", lat: 5.5798, lng: -0.2194 }
+const ACCRA_WEST_SITES: Record<
+  string,
+  { label: string; lat: number; lng: number; endLabel: string; endLat: number; endLng: number }
+> = {
+  Engineering: {
+    label: "Achimota Bulk Supply Point",
+    lat: 5.6122,
+    lng: -0.2286,
+    endLabel: "Tesano 33/11kV Substation",
+    endLat: 5.5964,
+    endLng: -0.2298,
+  },
+  Operations: {
+    label: "Kaneshie Primary Substation",
+    lat: 5.5681,
+    lng: -0.2335,
+    endLabel: "North Kaneshie Ring B Switching Post",
+    endLat: 5.5858,
+    endLng: -0.2371,
+  },
+  Distribution: {
+    label: "Odorkor 11kV Feeder Line",
+    lat: 5.5819,
+    lng: -0.2647,
+    endLabel: "Kwashieman Official Town Junction",
+    endLat: 5.5926,
+    endLng: -0.2738,
+  },
+  "Technical Services": {
+    label: "Dansoman Ring Main Unit 04",
+    lat: 5.5416,
+    lng: -0.2622,
+    endLabel: "Korle Bu Teaching Hospital RMU",
+    endLat: 5.5372,
+    endLng: -0.2273,
+  },
+  Metering: {
+    label: "Abeka Lapaz Commercial Cluster",
+    lat: 5.6034,
+    lng: -0.2498,
+    endLabel: "North Industrial Area Factory Zone",
+    endLat: 5.5762,
+    endLng: -0.2292,
+  },
+  "Customer Service": {
+    label: "Darkuman Service Zone B",
+    lat: 5.5892,
+    lng: -0.2584,
+    endLabel: "Kaneshie Estate Commercial Desk",
+    endLat: 5.5653,
+    endLng: -0.2392,
+  },
+  "Health, Safety & Environment (HSE)": {
+    label: "Weija Grid Corridor Audit Site",
+    lat: 5.5567,
+    lng: -0.3241,
+    endLabel: "Mallam Junction Corridor Check",
+    endLat: 5.5712,
+    endLng: -0.2856,
+  },
+}
+
+const AVENOR_OFFICE = { label: "ECG Accra West Regional Office (Avenor)", lat: 5.5718, lng: -0.2179 }
 
 const WORK_ORDER_SPECS: Record<
   string,
@@ -994,6 +1066,8 @@ const WORK_ORDER_SPECS: Record<
     priority: "low" | "medium" | "high" | "critical"
     status: "assigned" | "en_route" | "in_progress" | "completed"
     location: string
+    lat: number
+    lng: number
     description: string
   }>
 > = {
@@ -1004,6 +1078,8 @@ const WORK_ORDER_SPECS: Record<
       priority: "high",
       status: "in_progress",
       location: "Achimota Bulk Supply Point",
+      lat: 5.6122,
+      lng: -0.2286,
       description: "Recalibrate overcurrent and earth-fault relays on Feeder 4 following load transfer.",
     },
     {
@@ -1012,6 +1088,8 @@ const WORK_ORDER_SPECS: Record<
       priority: "medium",
       status: "assigned",
       location: "Tesano 33/11kV Substation",
+      lat: 5.5964,
+      lng: -0.2298,
       description: "Perform thermographic scan and collect dielectric oil sample from T2 transformer.",
     },
   ],
@@ -1022,6 +1100,8 @@ const WORK_ORDER_SPECS: Record<
       priority: "critical",
       status: "en_route",
       location: "Kaneshie Market Feeder 2",
+      lat: 5.5681,
+      lng: -0.2335,
       description: "Isolate tripped feeder section and back-feed healthy ring customers via secondary link.",
     },
     {
@@ -1030,6 +1110,8 @@ const WORK_ORDER_SPECS: Record<
       priority: "medium",
       status: "completed",
       location: "Avenor Control Desk / Ring B",
+      lat: 5.5734,
+      lng: -0.2206,
       description: "Rebalance evening peak demand between Avenor and North Kaneshie feeders.",
     },
   ],
@@ -1040,6 +1122,8 @@ const WORK_ORDER_SPECS: Record<
       priority: "high",
       status: "in_progress",
       location: "Odorkor Official Town Pole #42",
+      lat: 5.5819,
+      lng: -0.2647,
       description: "Replace heat-damaged aluminum jumper and corroded cross-arm bracket on LV pole.",
     },
     {
@@ -1048,6 +1132,8 @@ const WORK_ORDER_SPECS: Record<
       priority: "critical",
       status: "assigned",
       location: "Dansoman Last Stop Junction",
+      lat: 5.5349,
+      lng: -0.2704,
       description: "Pinpoint cable insulation fault with thumper van and complete heat-shrink resin joint.",
     },
   ],
@@ -1058,6 +1144,8 @@ const WORK_ORDER_SPECS: Record<
       priority: "high",
       status: "assigned",
       location: "Korle Bu Teaching Hospital RMU",
+      lat: 5.5372,
+      lng: -0.2273,
       description: "Verify SF6 pressure gauge levels and test trip coil operation on critical hospital supply.",
     },
     {
@@ -1066,6 +1154,8 @@ const WORK_ORDER_SPECS: Record<
       priority: "medium",
       status: "completed",
       location: "Mallam Junction Substation",
+      lat: 5.5712,
+      lng: -0.2856,
       description: "Step down tap position to stabilize residential voltage profile within +/-5% limit.",
     },
   ],
@@ -1076,6 +1166,8 @@ const WORK_ORDER_SPECS: Record<
       priority: "high",
       status: "in_progress",
       location: "North Industrial Area Factory #14",
+      lat: 5.5762,
+      lng: -0.2292,
       description: "Inspect CT wiring polarity, seal integrity, and remote AMR telemetry synchronization.",
     },
     {
@@ -1084,6 +1176,8 @@ const WORK_ORDER_SPECS: Record<
       priority: "medium",
       status: "assigned",
       location: "Abeka Lapaz Plaza Block C",
+      lat: 5.6034,
+      lng: -0.2498,
       description: "Replace faulty LCD keypad meter and migrate remaining customer credit balance.",
     },
   ],
@@ -1094,6 +1188,8 @@ const WORK_ORDER_SPECS: Record<
       priority: "medium",
       status: "en_route",
       location: "Darkuman Nyamekye High Street",
+      lat: 5.5892,
+      lng: -0.2584,
       description: "Verify pole-to-premise service drop readiness and confirm meter box installation.",
     },
     {
@@ -1102,9 +1198,311 @@ const WORK_ORDER_SPECS: Record<
       priority: "low",
       status: "completed",
       location: "Kaneshie Estate House 28",
+      lat: 5.5653,
+      lng: -0.2392,
       description: "Inspect customer installation for earth leakage and confirm historical meter readings.",
     },
   ],
+}
+
+export interface LiveGpsSyncResult {
+  attendanceSynced: number
+  workOrdersSynced: number
+  fieldRoutesSynced: number
+}
+
+/**
+ * Publishes / refreshes live today & yesterday GPS attendance shifts, multi-stop field routes,
+ * and distinct Accra West work order pins directly in Firestore for immediate OpenStreetMap viewing.
+ */
+export async function syncLiveOperationalGpsData(
+  adminProfile: AppUser,
+  onProgress?: (progress: SeedProgress) => void,
+): Promise<LiveGpsSyncResult> {
+  const report = (stage: string, current: number, total: number, detail: string) => {
+    onProgress?.({ stage, current, total, detail })
+  }
+
+  report("Loading live Accra West workforce", 1, 4, "Resolving department staff and supervisors...")
+  const allUsers = await getUsers(adminProfile)
+  const employeesByDept = new Map<ECGDepartment, AppUser[]>()
+  const supervisorByDept = new Map<ECGDepartment, AppUser>()
+
+  for (const dept of ECG_DEPARTMENTS) {
+    const deptEmps = allUsers.filter((u) => u.role === "employee" && departmentsMatch(u.department, dept))
+    const deptSup = allUsers.find((u) =>
+      dept === "Human Resources"
+        ? (u.role === "supervisor" || u.role === "hr") && departmentsMatch(u.department, dept)
+        : u.role === "supervisor" && departmentsMatch(u.department, dept),
+    )
+    employeesByDept.set(dept, deptEmps)
+    if (deptSup) supervisorByDept.set(dept, deptSup)
+  }
+
+  const today = isoDateOffset(0)
+  const yesterday = isoDateOffset(-1)
+  const tomorrow = isoDateOffset(1)
+  const in3Days = isoDateOffset(3)
+
+  let attendanceSynced = 0
+  let fieldRoutesSynced = 0
+  let workOrdersSynced = 0
+
+  report("Syncing live daily attendance & field GPS routes", 2, 4, "Updating today's check-ins and multi-stop field shifts...")
+  for (const dept of ECG_DEPARTMENTS) {
+    const emps = employeesByDept.get(dept) || []
+    if (emps.length === 0) continue
+    const slug = slugDept(dept)
+    const isFieldDept = supportsWorkOrders(dept) || dept === "Health, Safety & Environment (HSE)"
+    const fieldSite = ACCRA_WEST_SITES[dept] || {
+      ...AVENOR_OFFICE,
+      endLabel: AVENOR_OFFICE.label,
+      endLat: AVENOR_OFFICE.lat,
+      endLng: AVENOR_OFFICE.lng,
+    }
+
+    // Employee 0: Active today (Field Ops / HSE start at Avenor HQ and switch mid-shift to Accra West site)
+    const emp0 = emps[0]
+    const checkIn0 = isoDateTime(today, 7, 52)
+    const dutyMode0 = isFieldDept ? "field_work" : "office"
+    const loc0 = isFieldDept ? fieldSite.label : AVENOR_OFFICE.label
+    const lat0 = isFieldDept ? fieldSite.lat : AVENOR_OFFICE.lat
+    const lng0 = isFieldDept ? fieldSite.lng : AVENOR_OFFICE.lng
+    const timeline0: DutyTimelineEvent[] = isFieldDept
+      ? [
+          {
+            mode: "office",
+            timestamp: checkIn0,
+            location: AVENOR_OFFICE.label,
+            latitude: AVENOR_OFFICE.lat,
+            longitude: AVENOR_OFFICE.lng,
+            note: "Morning briefing at Avenor HQ",
+          },
+          {
+            mode: "field_work",
+            timestamp: isoDateTime(today, 9, 15),
+            location: fieldSite.label,
+            latitude: fieldSite.lat,
+            longitude: fieldSite.lng,
+            note: `Dispatched to ${fieldSite.label} for scheduled ${dept} assignment`,
+          },
+        ]
+      : [
+          {
+            mode: "office",
+            timestamp: checkIn0,
+            location: AVENOR_OFFICE.label,
+            latitude: AVENOR_OFFICE.lat,
+            longitude: AVENOR_OFFICE.lng,
+          },
+        ]
+    const hash0 = await computeCanonicalHash({
+      userId: emp0.uid,
+      date: today,
+      checkIn: checkIn0,
+      dutyMode: timeline0[0].mode,
+      location: timeline0[0].location,
+      latitude: timeline0[0].latitude,
+      longitude: timeline0[0].longitude,
+    })
+
+    await upsertSeedDoc("attendance", `seed_att_${slug}_today_1`, {
+      userId: emp0.uid,
+      userName: emp0.name,
+      userEmail: emp0.email,
+      department: dept,
+      date: today,
+      checkIn: checkIn0,
+      checkOut: null,
+      status: isFieldDept ? "field_work" : "in",
+      dutyMode: dutyMode0,
+      dutyTimeline: timeline0,
+      totalBreakTime: 0,
+      overtime: 0,
+      location: loc0,
+      latitude: lat0,
+      longitude: lng0,
+      approvalStatus: isFieldDept ? "pending" : "not_required",
+      blockchainHash: hash0,
+      verified: true,
+    })
+    attendanceSynced++
+    if (isFieldDept) fieldRoutesSynced++
+
+    // Employee 1: Present today in Avenor HQ Office
+    if (emps[1]) {
+      const emp1 = emps[1]
+      const checkIn1 = isoDateTime(today, 8, 4)
+      const hash1 = await computeCanonicalHash({
+        userId: emp1.uid,
+        date: today,
+        checkIn: checkIn1,
+        dutyMode: "office",
+        location: AVENOR_OFFICE.label,
+        latitude: AVENOR_OFFICE.lat,
+        longitude: AVENOR_OFFICE.lng,
+      })
+      await upsertSeedDoc("attendance", `seed_att_${slug}_today_2`, {
+        userId: emp1.uid,
+        userName: emp1.name,
+        userEmail: emp1.email,
+        department: dept,
+        date: today,
+        checkIn: checkIn1,
+        checkOut: null,
+        status: "in",
+        dutyMode: "office",
+        dutyTimeline: [
+          {
+            mode: "office",
+            timestamp: checkIn1,
+            location: AVENOR_OFFICE.label,
+            latitude: AVENOR_OFFICE.lat,
+            longitude: AVENOR_OFFICE.lng,
+          },
+        ],
+        totalBreakTime: 0,
+        overtime: 0,
+        location: AVENOR_OFFICE.label,
+        latitude: AVENOR_OFFICE.lat,
+        longitude: AVENOR_OFFICE.lng,
+        approvalStatus: "not_required",
+        blockchainHash: hash1,
+        verified: true,
+      })
+      attendanceSynced++
+    }
+
+    // Completed Yesterday Field Route (Start at Avenor HQ → Primary Field Site → End-of-Day Clock-Out at Secondary Accra West Site)
+    const emp2 = emps[2] || emps[0]
+    const checkInY = isoDateTime(yesterday, 8, 2)
+    const checkOutY = isoDateTime(yesterday, 18, 20)
+    const timelineY: DutyTimelineEvent[] = isFieldDept
+      ? [
+          {
+            mode: "office",
+            timestamp: checkInY,
+            location: AVENOR_OFFICE.label,
+            latitude: AVENOR_OFFICE.lat,
+            longitude: AVENOR_OFFICE.lng,
+            note: "Started shift at ECG Avenor HQ",
+          },
+          {
+            mode: "field_work",
+            timestamp: isoDateTime(yesterday, 10, 30),
+            location: fieldSite.label,
+            latitude: fieldSite.lat,
+            longitude: fieldSite.lng,
+            note: `Dispatched to ${fieldSite.label} for planned inspection`,
+          },
+          {
+            mode: "emergency_callout",
+            timestamp: isoDateTime(yesterday, 14, 15),
+            location: fieldSite.endLabel,
+            latitude: fieldSite.endLat,
+            longitude: fieldSite.endLng,
+            note: `Emergency ${dept} call-out at ${fieldSite.endLabel}`,
+          },
+        ]
+      : [
+          {
+            mode: "office",
+            timestamp: checkInY,
+            location: AVENOR_OFFICE.label,
+            latitude: AVENOR_OFFICE.lat,
+            longitude: AVENOR_OFFICE.lng,
+          },
+        ]
+    const hashY = await computeCanonicalHash({
+      userId: emp2.uid,
+      date: yesterday,
+      checkIn: checkInY,
+      dutyMode: timelineY[0].mode,
+      location: timelineY[0].location,
+      latitude: timelineY[0].latitude,
+      longitude: timelineY[0].longitude,
+    })
+
+    await upsertSeedDoc("attendance", `seed_att_${slug}_yest_1`, {
+      userId: emp2.uid,
+      userName: emp2.name,
+      userEmail: emp2.email,
+      department: dept,
+      date: yesterday,
+      checkIn: checkInY,
+      checkOut: checkOutY,
+      status: "out",
+      dutyMode: isFieldDept ? "emergency_callout" : "office",
+      dutyTimeline: timelineY,
+      totalBreakTime: 3600,
+      overtime: isFieldDept ? 4800 : 1800,
+      location: AVENOR_OFFICE.label,
+      latitude: AVENOR_OFFICE.lat,
+      longitude: AVENOR_OFFICE.lng,
+      checkOutLocation: isFieldDept ? fieldSite.endLabel : AVENOR_OFFICE.label,
+      checkOutLatitude: isFieldDept ? fieldSite.endLat : AVENOR_OFFICE.lat,
+      checkOutLongitude: isFieldDept ? fieldSite.endLng : AVENOR_OFFICE.lng,
+      clockOutMethod: isFieldDept ? "field" : "office",
+      faultNote: isFieldDept
+        ? `Completed ${dept} field route (${fieldSite.label} → ${fieldSite.endLabel}); awaiting supervisor GPS verification.`
+        : null,
+      approvalStatus: isFieldDept ? "pending" : "approved",
+      approvedBy: isFieldDept ? null : supervisorByDept.get(dept)?.name || adminProfile.name,
+      blockchainHash: hashY,
+      verified: true,
+    })
+    attendanceSynced++
+    if (isFieldDept) fieldRoutesSynced++
+  }
+
+  report("Syncing Accra West work order GPS pins", 3, 4, "Mapping distinct substations, feeders, and customer sites...")
+  let woSeq = 101
+  for (const [deptName, specs] of Object.entries(WORK_ORDER_SPECS)) {
+    const dept = deptName as ECGDepartment
+    const emps = employeesByDept.get(dept) || []
+    if (emps.length === 0) continue
+    const slug = slugDept(dept)
+    for (let i = 0; i < specs.length; i++) {
+      const spec = specs[i]
+      const assignee = emps[i % emps.length]
+      await upsertSeedDoc("workOrders", `seed_wo_${slug}_${i + 1}`, {
+        ticketNumber: `WO-2026-${woSeq++}`,
+        title: spec.title,
+        description: spec.description,
+        category: spec.category,
+        priority: spec.priority,
+        status: spec.status,
+        department: dept,
+        location: spec.location,
+        latitude: spec.lat,
+        longitude: spec.lng,
+        assignedToId: assignee.uid,
+        assignedToName: assignee.name,
+        assignedToEmail: assignee.email,
+        assignedById: adminProfile.uid,
+        assignedByName: supervisorByDept.get(dept)?.name || adminProfile.name,
+        dueDate: i === 0 ? tomorrow : in3Days,
+        startedAt: spec.status === "in_progress" || spec.status === "completed" ? isoDateTime(today, 9, 0) : null,
+        completedAt: spec.status === "completed" ? isoDateTime(yesterday, 16, 15) : null,
+        completionLatitude: spec.status === "completed" ? spec.lat : null,
+        completionLongitude: spec.status === "completed" ? spec.lng : null,
+        completionNotes:
+          spec.status === "completed" ? "Work verified on site, feeder restored and tested normal." : null,
+      })
+      workOrdersSynced++
+    }
+  }
+
+  report("Live Accra West GPS sync complete", 4, 4, "All live shifts, routes, and work order pins updated in Firestore.")
+  await createAuditLog({
+    eventType: "Live GPS Data Sync",
+    description: `${adminProfile.name} synced ${attendanceSynced} live attendance/GPS shifts (${fieldRoutesSynced} multi-stop routes) and ${workOrdersSynced} Accra West work orders to today (${today}).`,
+    userRole: adminProfile.role,
+    userName: adminProfile.name,
+    userEmail: adminProfile.email,
+  }).catch(() => {})
+
+  return { attendanceSynced, workOrdersSynced, fieldRoutesSynced }
 }
 
 export async function seedDepartmentsAndMockData(
@@ -1388,240 +1786,11 @@ export async function seedDepartmentsAndMockData(
   const in7Days = isoDateOffset(7)
   const currentMonth = today.slice(0, 7)
 
-  // 5. Attendance Records (today's live attendance + completed pending field GPS shifts for Field Ops & HSE)
-  report("Seeding attendance & GPS field shifts", 2, 10, "Generating daily check-ins and field GPS clock-outs...")
-  for (const dept of ECG_DEPARTMENTS) {
-    const emps = employeesByDept.get(dept) || []
-    if (emps.length === 0) continue
-    const slug = slugDept(dept)
-    const isFieldDept = supportsWorkOrders(dept) || dept === "Health, Safety & Environment (HSE)"
-    const fieldSite = ACCRA_WEST_SITES[dept] || AVENOR_OFFICE
-
-    // Employee 0: Present today (Office or Field Work)
-    const emp0 = emps[0]
-    const checkIn0 = isoDateTime(today, 7, 52)
-    const dutyMode0 = isFieldDept ? "field_work" : "office"
-    const loc0 = isFieldDept ? fieldSite.label : AVENOR_OFFICE.label
-    const lat0 = isFieldDept ? fieldSite.lat : AVENOR_OFFICE.lat
-    const lng0 = isFieldDept ? fieldSite.lng : AVENOR_OFFICE.lng
-    const timeline0: DutyTimelineEvent[] = isFieldDept
-      ? [
-          {
-            mode: "office",
-            timestamp: checkIn0,
-            location: AVENOR_OFFICE.label,
-            latitude: AVENOR_OFFICE.lat,
-            longitude: AVENOR_OFFICE.lng,
-            note: "Morning briefing at Avenor office",
-          },
-          {
-            mode: "field_work",
-            timestamp: isoDateTime(today, 9, 15),
-            location: fieldSite.label,
-            latitude: fieldSite.lat,
-            longitude: fieldSite.lng,
-            note: `Dispatched to ${fieldSite.label} for scheduled ${dept} assignment`,
-          },
-        ]
-      : [
-          {
-            mode: "office",
-            timestamp: checkIn0,
-            location: AVENOR_OFFICE.label,
-            latitude: AVENOR_OFFICE.lat,
-            longitude: AVENOR_OFFICE.lng,
-          },
-        ]
-    const hash0 = await computeCanonicalHash({
-      userId: emp0.uid,
-      date: today,
-      checkIn: checkIn0,
-      dutyMode: timeline0[0].mode,
-      location: timeline0[0].location,
-      latitude: timeline0[0].latitude,
-      longitude: timeline0[0].longitude,
-    })
-
-    const wrote0 = await writeIfMissing("attendance", `seed_att_${slug}_today_1`, {
-      userId: emp0.uid,
-      userName: emp0.name,
-      userEmail: emp0.email,
-      department: dept,
-      date: today,
-      checkIn: checkIn0,
-      checkOut: null,
-      status: isFieldDept ? "field_work" : "in",
-      dutyMode: dutyMode0,
-      dutyTimeline: timeline0,
-      totalBreakTime: 0,
-      overtime: 0,
-      location: loc0,
-      latitude: lat0,
-      longitude: lng0,
-      approvalStatus: isFieldDept ? "pending" : "not_required",
-      blockchainHash: hash0,
-      verified: true,
-    })
-    if (wrote0) result.attendanceCreated++
-    else result.skippedExisting++
-
-    // Employee 1: Present today in Office
-    if (emps[1]) {
-      const emp1 = emps[1]
-      const checkIn1 = isoDateTime(today, 8, 4)
-      const hash1 = await computeCanonicalHash({
-        userId: emp1.uid,
-        date: today,
-        checkIn: checkIn1,
-        dutyMode: "office",
-        location: AVENOR_OFFICE.label,
-        latitude: AVENOR_OFFICE.lat,
-        longitude: AVENOR_OFFICE.lng,
-      })
-      const wrote1 = await writeIfMissing("attendance", `seed_att_${slug}_today_2`, {
-        userId: emp1.uid,
-        userName: emp1.name,
-        userEmail: emp1.email,
-        department: dept,
-        date: today,
-        checkIn: checkIn1,
-        checkOut: null,
-        status: "in",
-        dutyMode: "office",
-        dutyTimeline: [
-          {
-            mode: "office",
-            timestamp: checkIn1,
-            location: AVENOR_OFFICE.label,
-            latitude: AVENOR_OFFICE.lat,
-            longitude: AVENOR_OFFICE.lng,
-          },
-        ],
-        totalBreakTime: 0,
-        overtime: 0,
-        location: AVENOR_OFFICE.label,
-        latitude: AVENOR_OFFICE.lat,
-        longitude: AVENOR_OFFICE.lng,
-        approvalStatus: "not_required",
-        blockchainHash: hash1,
-        verified: true,
-      })
-      if (wrote1) result.attendanceCreated++
-      else result.skippedExisting++
-    }
-
-    // Yesterday completed shift (for Field Ops & HSE: pending end-of-day field GPS inspection with mid-shift switch!)
-    const emp2 = emps[2] || emps[0]
-    const checkInY = isoDateTime(yesterday, 8, 2)
-    const checkOutY = isoDateTime(yesterday, 18, 20)
-    const timelineY: DutyTimelineEvent[] = isFieldDept
-      ? [
-          {
-            mode: "office",
-            timestamp: checkInY,
-            location: AVENOR_OFFICE.label,
-            latitude: AVENOR_OFFICE.lat,
-            longitude: AVENOR_OFFICE.lng,
-            note: "Started shift at Avenor regional office",
-          },
-          {
-            mode: "emergency_callout",
-            timestamp: isoDateTime(yesterday, 13, 40),
-            location: fieldSite.label,
-            latitude: fieldSite.lat,
-            longitude: fieldSite.lng,
-            note: `Urgent ${dept} field call-out at ${fieldSite.label}`,
-          },
-        ]
-      : [
-          {
-            mode: "office",
-            timestamp: checkInY,
-            location: AVENOR_OFFICE.label,
-            latitude: AVENOR_OFFICE.lat,
-            longitude: AVENOR_OFFICE.lng,
-          },
-        ]
-    const hashY = await computeCanonicalHash({
-      userId: emp2.uid,
-      date: yesterday,
-      checkIn: checkInY,
-      dutyMode: timelineY[0].mode,
-      location: timelineY[0].location,
-      latitude: timelineY[0].latitude,
-      longitude: timelineY[0].longitude,
-    })
-
-    const wroteY = await writeIfMissing("attendance", `seed_att_${slug}_yest_1`, {
-      userId: emp2.uid,
-      userName: emp2.name,
-      userEmail: emp2.email,
-      department: dept,
-      date: yesterday,
-      checkIn: checkInY,
-      checkOut: checkOutY,
-      status: "out",
-      dutyMode: isFieldDept ? "emergency_callout" : "office",
-      dutyTimeline: timelineY,
-      totalBreakTime: 3600,
-      overtime: isFieldDept ? 4800 : 1800,
-      location: isFieldDept ? fieldSite.label : AVENOR_OFFICE.label,
-      latitude: isFieldDept ? fieldSite.lat : AVENOR_OFFICE.lat,
-      longitude: isFieldDept ? fieldSite.lng : AVENOR_OFFICE.lng,
-      checkOutLocation: isFieldDept ? fieldSite.label : AVENOR_OFFICE.label,
-      checkOutLatitude: isFieldDept ? fieldSite.lat : AVENOR_OFFICE.lat,
-      checkOutLongitude: isFieldDept ? fieldSite.lng : AVENOR_OFFICE.lng,
-      clockOutMethod: isFieldDept ? "field" : "office",
-      faultNote: isFieldDept
-        ? `Completed emergency ${dept} field intervention at ${fieldSite.label}; awaiting supervisor GPS verification.`
-        : null,
-      approvalStatus: isFieldDept ? "pending" : "approved",
-      approvedBy: isFieldDept ? null : supervisorByDept.get(dept)?.name || adminProfile.name,
-      blockchainHash: hashY,
-      verified: true,
-    })
-    if (wroteY) result.attendanceCreated++
-    else result.skippedExisting++
-  }
-
-  // 6. Field Work Orders (all 6 Field Ops departments)
-  report("Seeding field work orders", 3, 10, "Dispatching Accra West work orders for Field Ops units...")
-  let woSeq = 101
-  for (const [deptName, specs] of Object.entries(WORK_ORDER_SPECS)) {
-    const dept = deptName as ECGDepartment
-    const emps = employeesByDept.get(dept) || []
-    if (emps.length === 0) continue
-    const site = ACCRA_WEST_SITES[dept] || AVENOR_OFFICE
-    const slug = slugDept(dept)
-    for (let i = 0; i < specs.length; i++) {
-      const spec = specs[i]
-      const assignee = emps[i % emps.length]
-      const wrote = await writeIfMissing("workOrders", `seed_wo_${slug}_${i + 1}`, {
-        ticketNumber: `WO-2026-${woSeq++}`,
-        title: spec.title,
-        description: spec.description,
-        category: spec.category,
-        priority: spec.priority,
-        status: spec.status,
-        department: dept,
-        location: spec.location,
-        latitude: site.lat,
-        longitude: site.lng,
-        assignedToId: assignee.uid,
-        assignedToName: assignee.name,
-        assignedToEmail: assignee.email,
-        assignedById: adminProfile.uid,
-        assignedByName: supervisorByDept.get(dept)?.name || adminProfile.name,
-        dueDate: i === 0 ? tomorrow : in3Days,
-        startedAt: spec.status === "in_progress" || spec.status === "completed" ? isoDateTime(today, 9, 0) : null,
-        completedAt: spec.status === "completed" ? isoDateTime(yesterday, 16, 15) : null,
-        completionNotes:
-          spec.status === "completed" ? "Work verified on site, feeder restored and tested normal." : null,
-      })
-      if (wrote) result.workOrdersCreated++
-      else result.skippedExisting++
-    }
-  }
+  // 5 & 6. Live Attendance Shifts, Multi-Stop Field GPS Routes, and Accra West Work Orders
+  report("Syncing live attendance & Accra West GPS work orders", 2, 10, "Updating today's check-ins, multi-stop field routes, and substation pins...")
+  const gpsSync = await syncLiveOperationalGpsData(adminProfile)
+  result.attendanceCreated += gpsSync.attendanceSynced
+  result.workOrdersCreated += gpsSync.workOrdersSynced
 
   // 7. Leave Requests (all 15 departments — 1 pending + 1 approved where available)
   report("Seeding departmental leave requests", 4, 10, "Creating pending leave approvals for every department head...")

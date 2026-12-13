@@ -27,6 +27,7 @@ import {
   AlertTriangle,
   Crown,
   Shield,
+  MapPin,
 } from "lucide-react"
 import { useAuth } from "@/components/auth-provider"
 import { getUsers, type AppUser } from "@/lib/api-client"
@@ -37,6 +38,7 @@ import {
   analyzeExecutiveCoverage,
   getSeedRosterGenderStats,
   seedDepartmentsAndMockData,
+  syncLiveOperationalGpsData,
   type SeedProgress,
   type SeedResult,
 } from "@/lib/department-seed"
@@ -50,6 +52,7 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
   const [users, setUsers] = useState<AppUser[]>([])
   const [loading, setLoading] = useState(true)
   const [isSeeding, setIsSeeding] = useState(false)
+  const [isSyncingGps, setIsSyncingGps] = useState(false)
   const [progress, setProgress] = useState<SeedProgress | null>(null)
   const [lastResult, setLastResult] = useState<SeedResult | null>(null)
 
@@ -220,6 +223,29 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
       })
     } finally {
       setIsSeeding(false)
+      setProgress(null)
+    }
+  }
+
+  const handleSyncLiveGps = async () => {
+    if (!profile || profile.role !== "admin") return
+    setIsSyncingGps(true)
+    setProgress({ stage: "Syncing live GPS data", current: 0, total: 4, detail: "Preparing Accra West live routes..." })
+    try {
+      const res = await syncLiveOperationalGpsData(profile, (p) => setProgress(p))
+      onSeeded?.()
+      toast({
+        title: "Live Accra West GPS Data Published",
+        description: `Synced ${res.attendanceSynced} live shifts (${res.fieldRoutesSynced} multi-stop routes) and ${res.workOrdersSynced} Accra West work orders to today.`,
+      })
+    } catch (error) {
+      toast({
+        title: "Live GPS Sync Failed",
+        description: error instanceof Error ? error.message : "Could not sync live GPS records.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSyncingGps(false)
       setProgress(null)
     }
   }
@@ -432,6 +458,21 @@ export function DepartmentSeederPanel({ onSeeded }: DepartmentSeederPanelProps) 
                         : "Refresh Operational & Governance Mock Data"}
                     </>
                   )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleSyncLiveGps()}
+                  disabled={loading || isSeeding || isSyncingGps}
+                  className="border-steel-blue/40 text-navy hover:bg-blue-50"
+                >
+                  {isSyncingGps ? (
+                    <Loader2 className="mr-1.5 h-4 w-4 shrink-0 animate-spin" />
+                  ) : (
+                    <MapPin className="mr-1.5 h-4 w-4 shrink-0 text-steel-blue" />
+                  )}
+                  {isSyncingGps ? "Syncing Live GPS..." : "Sync Live GPS Shifts & Work Orders to Today"}
                 </Button>
                 <Button type="button" variant="outline" size="sm" onClick={handleDownloadCsv} disabled={loading}>
                   <Download className="mr-1.5 h-4 w-4 shrink-0" />

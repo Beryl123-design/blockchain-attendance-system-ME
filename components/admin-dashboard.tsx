@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -43,6 +43,9 @@ import {
   ClipboardList,
   CalendarRange,
   Sparkles,
+  Map as MapIcon,
+  Compass,
+  Loader2,
 } from "lucide-react"
 import { AddUserForm } from "@/components/add-user-form"
 import { UsersList } from "@/components/users-list"
@@ -64,7 +67,10 @@ import { ITRequestsPanel } from "@/components/it-requests-panel"
 import { AuditExceptionsPanel } from "@/components/audit-exceptions-panel"
 import { OfficeRequisitionsPanel, ShiftRosterPanel } from "@/components/office-operations-panel"
 import { DepartmentSeederPanel } from "@/components/department-seeder-panel"
-import { analyzeDepartmentCoverage } from "@/lib/department-seed"
+import { SupervisorFieldInspector } from "@/components/supervisor-field-inspector"
+import { OsmMapView, type OsmMapPin } from "@/components/osm-map-view"
+import { getOsmExternalUrl } from "@/lib/osm-geocoder"
+import { analyzeDepartmentCoverage, syncLiveOperationalGpsData } from "@/lib/department-seed"
 import { useAuth } from "@/components/auth-provider"
 import {
   getUsers,
@@ -149,6 +155,8 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
   const [showEmployeeList, setShowEmployeeList] = useState<string | null>(null)
   const [users, setUsers] = useState<AppUser[]>([])
   const [todayAttendance, setTodayAttendance] = useState<AttendanceRecord[]>([])
+  const [allAttendance, setAllAttendance] = useState<AttendanceRecord[]>([])
+  const [workOrders, setWorkOrders] = useState<WorkOrderRecord[]>([])
   const [pendingCalloutsCount, setPendingCalloutsCount] = useState(0)
   const [leaveApplications, setLeaveApplications] = useState<LeaveApplication[]>([])
   const [openIssuesCount, setOpenIssuesCount] = useState(0)
@@ -160,6 +168,7 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
   const [pendingRequisitionsCount, setPendingRequisitionsCount] = useState(0)
   const [recentActivities, setRecentActivities] = useState<AuditLogRecord[]>([])
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [isSyncingGps, setIsSyncingGps] = useState(false)
   const [isSavingSettings, setIsSavingSettings] = useState(false)
   const [settings, setSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS)
 
@@ -201,6 +210,8 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
 
       setUsers(usersData)
       setTodayAttendance(attendanceRes.records)
+      setAllAttendance(allAttendanceRes.records)
+      setWorkOrders(workOrdersData)
       setPendingCalloutsCount(
         allAttendanceRes.records.filter(
           (r) => (Boolean(r.checkOut) || r.status === "out") && r.approvalStatus === "pending",
@@ -321,8 +332,105 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
   const userEmail = profile?.email || ""
   const missingDeptHeadsCount = analyzeDepartmentCoverage(users).filter((c) => !c.hasSupervisor).length
 
+  const handleSyncLiveGps = async () => {
+    if (!profile) return
+    setIsSyncingGps(true)
+    try {
+      const res = await syncLiveOperationalGpsData(profile)
+      await loadDashboardData()
+      toast({
+        title: "Live Accra West GPS Data Ready",
+        description: `Synced ${res.attendanceSynced} live shifts (${res.fieldRoutesSynced} multi-stop field routes) and ${res.workOrdersSynced} Accra West work orders to today.`,
+      })
+    } catch (error) {
+      toast({
+        title: "GPS Sync Failed",
+        description: error instanceof Error ? error.message : "Could not sync live GPS records.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsSyncingGps(false)
+    }
+  }
+
+  const liveOverviewMapPins = useMemo<OsmMapPin[]>(() => {
+    const pins: OsmMapPin[] = []
+    const fieldSource =
+      todayAttendance.length > 0
+        ? todayAttendance
+        : allAttendance.filter((r) => typeof r.latitude === "number" || typeof r.checkOutLatitude === "number").slice(0, 20)
+
+    for (const r of fieldSource) {
+      const hasEnd = typeof r.checkOutLatitude === "number" && typeof r.checkOutLongitude === "number"
+      const hasStart = typeof r.latitude === "number" && typeof r.longitude === "number"
+      if (!hasEnd && !hasStart) continue
+      const lat = hasEnd ? (r.checkOutLatitude as number) : (r.latitude as number)
+      const lng = hasEnd ? (r.checkOutLongitude as number) : (r.longitude as number)
+      const isField =
+        r.dutyMode === "field_work" ||
+        r.dutyMode === "emergency_callout" ||
+        r.status === "field_work" ||
+        r.status === "emergency" ||
+        r.clockOutMethod === "field"
+
+      pins.push({
+        id: `adm-att-${r.id}`,
+        lat,
+        lng,
+        title: r.userName,
+        subtitle: `${r.department} · ${hasEnd ? r.checkOutLocation || r.location || "Field Site" : r.location || "Avenor HQ"}`,
+        detail:
+          r.dutyMode === "emergency_callout"
+            ? "Emergency Call-Out"
+            : isField
+              ? "Active Field Operations"
+              : "Avenor HQ Office Shift",
+        timestamp: `${r.date} · In ${new Date(r.checkIn).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+        badgeText: r.approvalStatus === "pending" ? "Pending GPS Review" : isField ? "Field Shift" : "Office Shift",
+        variant:
+          r.dutyMode === "emergency_callout" || r.approvalStatus === "pending"
+            ? "emergency"
+            : isField
+              ? "active"
+              : "start",
+        onSelect: () => setActiveTab("field-gps"),
+      })
+    }
+
+    for (const wo of workOrders) {
+      if (wo.status === "cancelled") continue
+      const hasComp =
+        wo.status === "completed" &&
+        typeof wo.completionLatitude === "number" &&
+        typeof wo.completionLongitude === "number"
+      const hasSite = typeof wo.latitude === "number" && typeof wo.longitude === "number"
+      if (!hasComp && !hasSite) continue
+      const lat = hasComp ? (wo.completionLatitude as number) : (wo.latitude as number)
+      const lng = hasComp ? (wo.completionLongitude as number) : (wo.longitude as number)
+
+      pins.push({
+        id: `adm-wo-${wo.id}`,
+        lat,
+        lng,
+        title: `${wo.ticketNumber} · ${wo.title}`,
+        subtitle: `${wo.location} · ${wo.assignedToName}`,
+        detail: `${wo.department} · ${wo.status.replace("_", " ").toUpperCase()}`,
+        badgeText: wo.status === "completed" ? "Completed Ticket" : "Work Order",
+        variant: wo.status === "completed" ? "start" : wo.priority === "critical" || wo.priority === "high" ? "emergency" : "workorder",
+        onSelect: () => setActiveTab("work-orders"),
+      })
+    }
+
+    return pins
+  }, [todayAttendance, allAttendance, workOrders])
+
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+    {
+      id: "field-gps",
+      label: pendingCalloutsCount > 0 ? `Field GPS Map (${pendingCalloutsCount})` : "Field GPS Map",
+      icon: Compass,
+    },
     { id: "analytics", label: "Analytics", icon: BarChart },
     {
       id: "work-orders",
@@ -471,17 +579,28 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
               {pendingCalloutsCount > 0 && (
                 <Alert className="border-amber-200 bg-amber-50">
                   <MapPin className="h-4 w-4 text-amber-600" />
-                  <AlertDescription className="flex items-center justify-between text-amber-900">
+                  <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-amber-900">
                     <span>
                       {pendingCalloutsCount === 1
                         ? "1 completed field clock-out is awaiting supervisor end-of-day GPS review."
                         : `${pendingCalloutsCount} completed field clock-outs are awaiting supervisor end-of-day GPS review.`}
                     </span>
-                    {onSwitchView && (
-                      <Button variant="outline" size="sm" onClick={() => onSwitchView("supervisor")}>
-                        Inspect in Supervisor View
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="bg-white"
+                        onClick={() => setActiveTab("field-gps")}
+                      >
+                        <MapIcon className="h-3.5 w-3.5 mr-1.5 text-steel-blue" />
+                        Open Field GPS Map
                       </Button>
-                    )}
+                      {onSwitchView && (
+                        <Button variant="outline" size="sm" onClick={() => onSwitchView("supervisor")}>
+                          Inspect in Supervisor View
+                        </Button>
+                      )}
+                    </div>
                   </AlertDescription>
                 </Alert>
               )}
@@ -568,6 +687,58 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
 
               <BlockchainLedgerCard />
 
+              {/* Live Accra West OpenStreetMap Operations Overview */}
+              <Card className="border-steel-blue/25">
+                <CardHeader className="pb-3">
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                    <div>
+                      <CardTitle className="text-base text-navy flex items-center gap-2">
+                        <MapIcon className="h-5 w-5 text-steel-blue" />
+                        Accra West Live Field &amp; Work Order Map (OpenStreetMap)
+                      </CardTitle>
+                      <CardDescription className="text-xs mt-0.5">
+                        Live GPS pins across ECG Accra West ({liveOverviewMapPins.length} active pins around the 500m
+                        Avenor HQ geofence). Click any pin to inspect field shift routes or work orders.
+                      </CardDescription>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isSyncingGps || users.length === 0}
+                        onClick={() => void handleSyncLiveGps()}
+                        className="border-steel-blue/40 text-navy hover:bg-blue-50"
+                      >
+                        {isSyncingGps ? (
+                          <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5 mr-1.5 text-steel-blue" />
+                        )}
+                        {isSyncingGps ? "Syncing Live GPS..." : "Sync Live GPS Data to Today"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="bg-steel-blue hover:bg-steel-blue/90 text-white"
+                        onClick={() => setActiveTab("field-gps")}
+                      >
+                        <Compass className="h-3.5 w-3.5 mr-1.5" />
+                        Inspect Shift Routes
+                      </Button>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="pt-0">
+                  <OsmMapView
+                    pins={liveOverviewMapPins}
+                    showHqGeofence={true}
+                    height={300}
+                    emptyMessage="No live GPS shifts or work orders found yet. Click 'Sync Live GPS Data to Today' above to populate live Accra West pins."
+                  />
+                </CardContent>
+              </Card>
+
               {/* Charts and Activity */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <Card className="lg:col-span-2">
@@ -617,6 +788,9 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
             </>
           )}
 
+          {activeTab === "field-gps" && (
+            <SupervisorFieldInspector readOnly={true} onReviewed={loadDashboardData} />
+          )}
           {activeTab === "analytics" && <AnalyticsDashboard />}
           {activeTab === "work-orders" && (
             <WorkOrdersPanel mode="admin" teamMembers={users} onChanged={loadDashboardData} />
@@ -900,9 +1074,15 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
                                 <MapPin className="h-3 w-3 shrink-0" />
                                 <span>{record.location || "GPS"}</span>
                                 {typeof record.latitude === "number" && typeof record.longitude === "number" && (
-                                  <span className="font-mono text-[10px]">
+                                  <a
+                                    href={getOsmExternalUrl(record.latitude, record.longitude)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="font-mono text-[10px] text-steel-blue hover:underline inline-flex items-center gap-0.5"
+                                  >
                                     ({record.latitude.toFixed(4)}, {record.longitude.toFixed(4)})
-                                  </span>
+                                    <ExternalLink className="h-2.5 w-2.5" />
+                                  </a>
                                 )}
                               </div>
                             )}
