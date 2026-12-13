@@ -3148,10 +3148,21 @@ export async function saveSettings<T extends object>(
 
   const path = `settings/${settingId}`
   try {
-    await setDoc(doc(getFirebaseDb(), "settings", settingId), {
+    const docRef = doc(getFirebaseDb(), "settings", settingId)
+    let mergedPayload: Record<string, unknown> = { ...(payload as Record<string, unknown>) }
+
+    if (scope === "user") {
+      const existingSnap = await getDoc(docRef).catch(() => null)
+      const existingPayload = existingSnap?.exists() ? existingSnap.data()?.payload : null
+      if (existingPayload && typeof existingPayload === "object") {
+        mergedPayload = { ...(existingPayload as Record<string, unknown>), ...mergedPayload }
+      }
+    }
+
+    await setDoc(docRef, {
       scope,
       ownerId: uid,
-      payload,
+      payload: mergedPayload,
       updatedAt: serverTimestamp(),
     })
   } catch (error) {

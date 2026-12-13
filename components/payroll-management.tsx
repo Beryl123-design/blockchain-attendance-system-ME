@@ -1,7 +1,17 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
-import { Download, Save, Check, Mail, Shield, FileText, RefreshCw } from "lucide-react"
+import { useState, useEffect, useCallback, useRef } from "react"
+import {
+  Download,
+  Save,
+  Check,
+  ShieldCheck,
+  ShieldAlert,
+  Lock,
+  FileText,
+  RefreshCw,
+  Settings2,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -9,20 +19,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { toast } from "@/components/ui/use-toast"
 import { Toaster } from "@/components/ui/toaster"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { OTPEmailPreview } from "./otp-email-preview"
-import { OTPVerification } from "./otp-verification"
+import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { PayrollViewer } from "./payroll-viewer"
-import { storeOTP } from "@/lib/otp-service"
+import { TotpPayrollModal } from "./totp-payroll-modal"
 import {
   getUsers,
   getAttendanceRecords,
@@ -30,10 +29,11 @@ import {
   getPayrolls,
   savePayroll,
   createAuditLog,
-  type AppUser,
+  getSettings,
   type PayrollRecord,
 } from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
+import type { PayrollTotpEnrollment } from "@/lib/totp-types"
 
 interface ComputedPayrollRow {
   id: string
@@ -48,7 +48,10 @@ interface ComputedPayrollRow {
   grossSalary: number
 }
 
-const OTP_EXPIRY_MINUTES = 10
+interface PendingProtectedAction {
+  label: string
+  run: () => void | Promise<void>
+}
 
 export function PayrollManagement() {
   const { profile } = useAuth()
@@ -57,26 +60,67 @@ export function PayrollManagement() {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
   })
   const [department, setDepartment] = useState("all")
-  const [users, setUsers] = useState<AppUser[]>([])
   const [rows, setRows] = useState<ComputedPayrollRow[]>([])
   const [savedPayrolls, setSavedPayrolls] = useState<PayrollRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [isExporting, setIsExporting] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [isFinalizing, setIsFinalizing] = useState(false)
+  const [isProcessing, setIsProcessing] = useState(false)
   const [payrollStatus, setPayrollStatus] = useState<"draft" | "finalized" | "processed">("draft")
-  const [showEmailDialog, setShowEmailDialog] = useState(false)
-  const [selectedRecipients, setSelectedRecipients] = useState<string[]>([])
-  const [emailSubject, setEmailSubject] = useState("")
-  const [emailMessage, setEmailMessage] = useState("")
 
-  const [showOtpPreview, setShowOtpPreview] = useState(false)
-  const [showOtpVerification, setShowOtpVerification] = useState(false)
+  // Live Authenticator 2FA (RFC 6238 TOTP) state
+  const [totpEnrollment, setTotpEnrollment] = useState<PayrollTotpEnrollment | null>(null)
+  const [totpLoading, setTotpLoading] = useState(true)
+  const [verifiedUntilMs, setVerifiedUntilMs] = useState<number>(0)
+  const [nowTick, setNowTick] = useState<number>(() => Date.now())
+  const [totpModalOpen, setTotpModalOpen] = useState(false)
+  const [totpModalMode, setTotpModalMode] = useState<"verify" | "manage">("verify")
+  const [pendingActionLabel, setPendingActionLabel] = useState<string | undefined>(undefined)
+  const pendingActionRef = useRef<PendingProtectedAction | null>(null)
+
+  // Secure Payroll Viewer dialog state
   const [showPayrollViewer, setShowPayrollViewer] = useState(false)
-  const [currentOtp, setCurrentOtp] = useState("")
-  const [currentRecipient, setCurrentRecipient] = useState<AppUser | null>(null)
-  const [decryptedPayrollData, setDecryptedPayrollData] = useState<any>(null)
-  const [payrollMetadata, setPayrollMetadata] = useState<any>(null)
+  const [viewerPayrollData, setViewerPayrollData] = useState<{
+    month: string
+    department: string
+    generatedDate: string
+    employees: ComputedPayrollRow[]
+    summary: {
+      totalEmployees: number
+      totalBasicSalary: number
+      totalOvertimeAmount: number
+      totalDeductions: number
+      totalGrossSalary: number
+    }
+  } | null>(null)
+  const [viewerPayrollMeta, setViewerPayrollMeta] = useState<{
+    month: string
+    department: string
+    generatedDate: string
+    authorizedBy: string
+  } | null>(null)
+
+  const loadTotpEnrollment = useCallback(async () => {
+    if (!profile?.uid) return
+    setTotpLoading(true)
+    try {
+      const userSettings = await getSettings<{ payrollTotp?: PayrollTotpEnrollment | null }>(
+        `user_${profile.uid}`,
+        { payrollTotp: null },
+      )
+      const saved = userSettings.payrollTotp
+      if (saved && saved.version === 1 && typeof saved.encryptedSecret === "string") {
+        setTotpEnrollment(saved)
+      } else {
+        setTotpEnrollment(null)
+      }
+    } catch {
+      setTotpEnrollment(null)
+    } finally {
+      setTotpLoading(false)
+    }
+  }, [profile?.uid])
 
   const loadPayrollInputs = useCallback(async () => {
     if (!profile) return
@@ -89,7 +133,6 @@ export function PayrollManagement() {
         getPayrolls(),
       ])
 
-      setUsers(userList)
       setSavedPayrolls(existingRuns)
 
       const computed: ComputedPayrollRow[] = userList.map((u) => {
@@ -102,7 +145,8 @@ export function PayrollManagement() {
           .filter((l) => (l.userId === u.uid || l.userId === u.id) && l.status === "approved")
           .reduce((sum, l) => sum + (l.days || 0), 0)
 
-        const basicSalary = u.role === "admin" ? 5500 : u.role === "hr" ? 4800 : u.role === "supervisor" ? 4500 : 4000
+        const basicSalary =
+          u.role === "admin" ? 5500 : u.role === "hr" ? 4800 : u.role === "supervisor" ? 4500 : 4000
         const overtimeAmount = overtimeHours * 50
         const deductions = 0
         const grossSalary = basicSalary + overtimeAmount - deductions
@@ -131,18 +175,85 @@ export function PayrollManagement() {
 
   useEffect(() => {
     void loadPayrollInputs()
-  }, [loadPayrollInputs])
+    void loadTotpEnrollment()
+  }, [loadPayrollInputs, loadTotpEnrollment])
+
+  // Refresh remaining 2FA session countdown every 15 seconds while unlocked
+  useEffect(() => {
+    if (verifiedUntilMs <= Date.now()) return
+    const interval = setInterval(() => {
+      setNowTick(Date.now())
+    }, 15000)
+    return () => clearInterval(interval)
+  }, [verifiedUntilMs])
+
+  const isSessionVerified = Boolean(totpEnrollment) && verifiedUntilMs > nowTick
+  const sessionMinutesLeft = isSessionVerified
+    ? Math.max(1, Math.ceil((verifiedUntilMs - nowTick) / 60000))
+    : 0
+
+  const require2FA = (actionLabel: string, run: () => void | Promise<void>) => {
+    if (isSessionVerified) {
+      void run()
+      return
+    }
+    pendingActionRef.current = { label: actionLabel, run }
+    setPendingActionLabel(actionLabel)
+    setTotpModalMode("verify")
+    setTotpModalOpen(true)
+  }
+
+  const handleTotpVerified = (verifiedUntilIso: string, method: "totp" | "recovery") => {
+    const parsedMs = Date.parse(verifiedUntilIso)
+    const targetMs = Number.isFinite(parsedMs) ? parsedMs : Date.now() + 15 * 60 * 1000
+    setVerifiedUntilMs(targetMs)
+    setNowTick(Date.now())
+
+    toast({
+      title: "Authenticator 2FA Verified",
+      description:
+        method === "recovery"
+          ? "Verified with a single-use backup code. Payroll actions are unlocked for 15 minutes."
+          : "Payroll actions are unlocked for the next 15 minutes.",
+    })
+
+    const queued = pendingActionRef.current
+    pendingActionRef.current = null
+    setPendingActionLabel(undefined)
+    if (queued) {
+      void queued.run()
+    }
+  }
+
+  const handleLock2FASession = () => {
+    setVerifiedUntilMs(0)
+    pendingActionRef.current = null
+    setPendingActionLabel(undefined)
+    toast({
+      title: "Payroll Session Locked",
+      description: "Your next sensitive payroll action will require a fresh Authenticator code.",
+    })
+  }
+
+  const handleEnrollmentChange = (next: PayrollTotpEnrollment | null) => {
+    setTotpEnrollment(next)
+    if (!next) {
+      setVerifiedUntilMs(0)
+    }
+  }
 
   const departments = Array.from(new Set(rows.map((r) => r.department).filter(Boolean)))
   const filteredData =
-    department === "all" ? rows : rows.filter((item) => item.department.toLowerCase() === department.toLowerCase())
+    department === "all"
+      ? rows
+      : rows.filter((item) => item.department.toLowerCase() === department.toLowerCase())
 
   const totalBasicSalary = filteredData.reduce((sum, item) => sum + item.basicSalary, 0)
   const totalOvertimeAmount = filteredData.reduce((sum, item) => sum + item.overtimeAmount, 0)
   const totalDeductions = filteredData.reduce((sum, item) => sum + item.deductions, 0)
   const totalGrossSalary = filteredData.reduce((sum, item) => sum + item.grossSalary, 0)
 
-  const handleExportPayroll = async () => {
+  const executeExportPayroll = async () => {
     setIsExporting(true)
     try {
       let csv =
@@ -163,7 +274,7 @@ export function PayrollManagement() {
 
       await createAuditLog({
         eventType: "Payroll Export",
-        description: `Exported payroll CSV for ${month} (${department}) totaling GHS ${totalGrossSalary.toFixed(2)}`,
+        description: `Exported 2FA-authorized payroll CSV for ${month} (${department}) totaling GHS ${totalGrossSalary.toFixed(2)}`,
         userRole: profile?.role,
         userName: profile?.name,
         userEmail: profile?.email,
@@ -190,7 +301,7 @@ export function PayrollManagement() {
     setPayrollStatus(status)
     await createAuditLog({
       eventType: "Payroll",
-      description: `Saved ${status} payroll for ${month} (${department}) — ${filteredData.length} staff, GHS ${totalGrossSalary.toFixed(2)}`,
+      description: `Saved ${status} payroll for ${month} (${department}) — ${filteredData.length} staff, GHS ${totalGrossSalary.toFixed(2)}${status !== "draft" ? " (2FA authorized)" : ""}`,
       userRole: profile?.role,
       userName: profile?.name,
       userEmail: profile?.email,
@@ -213,7 +324,7 @@ export function PayrollManagement() {
     }
   }
 
-  const handleFinalizePayroll = async () => {
+  const executeFinalizePayroll = async () => {
     setIsFinalizing(true)
     try {
       await persistPayrollStatus("finalized")
@@ -229,7 +340,8 @@ export function PayrollManagement() {
     }
   }
 
-  const handleProcessPayroll = async () => {
+  const executeProcessPayroll = async () => {
+    setIsProcessing(true)
     try {
       await persistPayrollStatus("processed")
       toast({ title: "Payroll Processed", description: `Payroll for ${month} recorded as processed.` })
@@ -239,37 +351,17 @@ export function PayrollManagement() {
         description: error instanceof Error ? error.message : "Could not process payroll.",
         variant: "destructive",
       })
+    } finally {
+      setIsProcessing(false)
     }
   }
 
-  const handleEmailForward = () => {
-    setShowEmailDialog(true)
-    if (!emailSubject) {
-      setEmailSubject(`Payroll Report for ${month} - ${department === "all" ? "All Departments" : department}`)
-    }
-    if (!emailMessage) {
-      setEmailMessage(`Dear Finance Team,
-
-Please review the payroll summary for ${month}${department !== "all" ? ` - ${department}` : ""}.
-Total Employees: ${filteredData.length}
-Total Gross Salary: GHS ${totalGrossSalary.toFixed(2)}
-
-An OTP valid for ${OTP_EXPIRY_MINUTES} minutes is required to open the encrypted payroll view.`)
-    }
-  }
-
-  const toggleRecipient = (id: string) => {
-    setSelectedRecipients((prev) => (prev.includes(id) ? prev.filter((r) => r !== id) : [...prev, id]))
-  }
-
-  const handleSendOTP = (recipientId: string) => {
-    const recipient = users.find((u) => u.id === recipientId)
-    if (!recipient) return
-
-    const payrollDataForEmail = {
+  const executeOpenSecureViewer = async () => {
+    const generatedDate = new Date().toISOString()
+    setViewerPayrollData({
       month,
       department,
-      generatedDate: new Date().toISOString(),
+      generatedDate,
       employees: filteredData,
       summary: {
         totalEmployees: filteredData.length,
@@ -278,48 +370,18 @@ An OTP valid for ${OTP_EXPIRY_MINUTES} minutes is required to open the encrypted
         totalDeductions,
         totalGrossSalary,
       },
-    }
-
-    const otp = storeOTP(recipient.id, payrollDataForEmail, {
+    })
+    setViewerPayrollMeta({
       month,
       department,
-      generatedDate: new Date().toISOString(),
-      recipientEmail: recipient.email,
+      generatedDate,
+      authorizedBy: profile?.email || "Authenticated Officer",
     })
-
-    setCurrentOtp(otp)
-    setCurrentRecipient(recipient)
-    setShowEmailDialog(false)
-    setShowOtpPreview(true)
-  }
-
-  const handleSendOTPEmail = async () => {
-    if (!currentRecipient) return
-    await createAuditLog({
-      eventType: "Payroll OTP",
-      description: `OTP (${currentOtp.substring(0, 2)}****) issued for ${currentRecipient.name} (${currentRecipient.email}) — ${month} (${department})`,
-      userRole: profile?.role,
-      userName: profile?.name,
-      userEmail: profile?.email,
-    }).catch(() => {})
-
-    setShowOtpPreview(false)
-    toast({
-      title: "OTP Issued",
-      description: `One-time passcode generated for ${currentRecipient.email}.`,
-    })
-    setShowOtpVerification(true)
-  }
-
-  const handleVerificationSuccess = async (payrollData: any, payrollMeta: any) => {
-    setDecryptedPayrollData(payrollData)
-    setPayrollMetadata(payrollMeta)
-    setShowOtpVerification(false)
     setShowPayrollViewer(true)
 
     await createAuditLog({
-      eventType: "Payroll OTP Verified",
-      description: `Payroll data for ${month} (${department}) verified and accessed via OTP.`,
+      eventType: "Payroll Secure Access",
+      description: `Opened 2FA-verified payroll statement for ${month} (${department}) — ${filteredData.length} staff, GHS ${totalGrossSalary.toFixed(2)}.`,
       userRole: profile?.role,
       userName: profile?.name,
       userEmail: profile?.email,
@@ -328,15 +390,72 @@ An OTP valid for ${OTP_EXPIRY_MINUTES} minutes is required to open the encrypted
 
   return (
     <Card className="border-steel-blue">
-      <CardHeader className="flex flex-row items-center justify-between">
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <CardTitle className="text-navy">Payroll Management</CardTitle>
-          <CardDescription>Compute and record employee payroll directly from database attendance &amp; leave</CardDescription>
+          <CardDescription>
+            Compute and record employee payroll directly from database attendance &amp; leave (protected by Authenticator App 2FA)
+          </CardDescription>
         </div>
-        <Button variant="outline" size="icon" onClick={() => void loadPayrollInputs()} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {!totpLoading && (
+            <>
+              {isSessionVerified ? (
+                <>
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-green-200 bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-700">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    2FA Unlocked ({sessionMinutesLeft}m)
+                  </span>
+                  <Button variant="outline" size="sm" onClick={handleLock2FASession}>
+                    <Lock className="mr-1.5 h-3.5 w-3.5" />
+                    Lock
+                  </Button>
+                </>
+              ) : totpEnrollment ? (
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-navy">
+                  <ShieldCheck className="h-3.5 w-3.5 text-steel-blue" />
+                  Authenticator 2FA Active
+                </span>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                  onClick={() => {
+                    pendingActionRef.current = null
+                    setPendingActionLabel(undefined)
+                    setTotpModalMode("manage")
+                    setTotpModalOpen(true)
+                  }}
+                >
+                  <ShieldAlert className="mr-1.5 h-3.5 w-3.5" />
+                  Set Up 2FA
+                </Button>
+              )}
+
+              {totpEnrollment && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    pendingActionRef.current = null
+                    setPendingActionLabel(undefined)
+                    setTotpModalMode("manage")
+                    setTotpModalOpen(true)
+                  }}
+                >
+                  <Settings2 className="mr-1.5 h-3.5 w-3.5" />
+                  Manage 2FA
+                </Button>
+              )}
+            </>
+          )}
+          <Button variant="outline" size="icon" onClick={() => void loadPayrollInputs()} disabled={loading}>
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          </Button>
+        </div>
       </CardHeader>
+
       <CardContent>
         <div className="space-y-4">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -362,13 +481,22 @@ An OTP valid for ${OTP_EXPIRY_MINUTES} minutes is required to open the encrypted
                 </Select>
               </div>
             </div>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => void handleExportPayroll()} disabled={isExporting || filteredData.length === 0}>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                onClick={() => require2FA(`Export Payroll CSV (${month})`, executeExportPayroll)}
+                disabled={isExporting || filteredData.length === 0}
+              >
                 <Download className="mr-2 h-4 w-4" />
-                {isExporting ? "Exporting..." : "Export"}
+                {isExporting ? "Exporting..." : "Export CSV"}
               </Button>
-              <Button className="bg-steel-blue hover:bg-steel-blue/90" onClick={() => void handleProcessPayroll()} disabled={filteredData.length === 0}>
-                Process Payroll
+              <Button
+                className="bg-steel-blue hover:bg-steel-blue/90"
+                onClick={() => require2FA(`Process Payroll (${month})`, executeProcessPayroll)}
+                disabled={isProcessing || filteredData.length === 0}
+              >
+                <ShieldCheck className="mr-2 h-4 w-4" />
+                {isProcessing ? "Processing..." : "Process Payroll"}
               </Button>
             </div>
           </div>
@@ -434,13 +562,17 @@ An OTP valid for ${OTP_EXPIRY_MINUTES} minutes is required to open the encrypted
           </div>
 
           <div className="flex flex-wrap justify-end gap-3">
-            <Button variant="outline" onClick={() => void handleSaveDraft()} disabled={isSaving || filteredData.length === 0}>
+            <Button
+              variant="outline"
+              onClick={() => void handleSaveDraft()}
+              disabled={isSaving || filteredData.length === 0}
+            >
               <Save className="mr-2 h-4 w-4" />
               {isSaving ? "Saving..." : "Save Draft"}
             </Button>
             <Button
               className="bg-steel-blue hover:bg-steel-blue/90"
-              onClick={() => void handleFinalizePayroll()}
+              onClick={() => require2FA(`Finalize Payroll (${month})`, executeFinalizePayroll)}
               disabled={isFinalizing || filteredData.length === 0}
             >
               <Check className="mr-2 h-4 w-4" />
@@ -448,11 +580,11 @@ An OTP valid for ${OTP_EXPIRY_MINUTES} minutes is required to open the encrypted
             </Button>
             <Button
               className="bg-green-600 hover:bg-green-700"
-              onClick={handleEmailForward}
+              onClick={() => require2FA(`Open Secure Payroll View (${month})`, executeOpenSecureViewer)}
               disabled={filteredData.length === 0}
             >
-              <Mail className="mr-2 h-4 w-4" />
-              Share via OTP
+              <FileText className="mr-2 h-4 w-4" />
+              Secure Payroll View (2FA)
             </Button>
           </div>
 
@@ -482,102 +614,28 @@ An OTP valid for ${OTP_EXPIRY_MINUTES} minutes is required to open the encrypted
         </div>
       </CardContent>
 
-      <Dialog open={showEmailDialog} onOpenChange={setShowEmailDialog}>
-        <DialogContent className="max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>Share Payroll with Staff</DialogTitle>
-            <DialogDescription>
-              Select recipients from registered users. Each recipient receives a time-limited OTP.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-4">
-            <div className="flex items-center bg-blue-50 p-3 rounded-md text-blue-800 text-sm">
-              <Shield className="mr-2 h-4 w-4" />
-              <span>OTPs expire after {OTP_EXPIRY_MINUTES} minutes and all sharing events are logged.</span>
-            </div>
-
-            <div>
-              <Label>Recipients</Label>
-              <div className="mt-2 rounded-md border p-4 max-h-[200px] overflow-y-auto">
-                {users.map((staff) => (
-                  <div key={staff.id} className="flex items-center space-x-2 mb-2">
-                    <input
-                      type="checkbox"
-                      id={`recipient-${staff.id}`}
-                      checked={selectedRecipients.includes(staff.id)}
-                      onChange={() => toggleRecipient(staff.id)}
-                      className="rounded"
-                    />
-                    <label htmlFor={`recipient-${staff.id}`} className="flex-1">
-                      <div className="font-medium">{staff.name}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {staff.email} - {staff.jobTitle}
-                      </div>
-                    </label>
-                    {selectedRecipients.includes(staff.id) && (
-                      <Button variant="outline" size="sm" className="text-xs" onClick={() => handleSendOTP(staff.id)}>
-                        <FileText className="mr-1 h-3 w-3" />
-                        Send OTP
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <Label htmlFor="subject">Subject</Label>
-              <Input id="subject" value={emailSubject} onChange={(e) => setEmailSubject(e.target.value)} className="mt-1" />
-            </div>
-
-            <div>
-              <Label htmlFor="message">Message</Label>
-              <Textarea id="message" value={emailMessage} onChange={(e) => setEmailMessage(e.target.value)} className="mt-1 min-h-[120px]" />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowEmailDialog(false)}>
-              Close
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showOtpPreview} onOpenChange={setShowOtpPreview}>
-        <DialogContent className="max-w-3xl p-0">
-          {currentRecipient && (
-            <OTPEmailPreview
-              otp={currentOtp}
-              recipientEmail={currentRecipient.email}
-              payrollMeta={{ month, department }}
-              expiryMinutes={OTP_EXPIRY_MINUTES}
-              onClose={() => setShowOtpPreview(false)}
-              onSend={() => void handleSendOTPEmail()}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showOtpVerification} onOpenChange={setShowOtpVerification}>
-        <DialogContent className="max-w-3xl p-0">
-          {currentRecipient && (
-            <OTPVerification
-              userId={currentRecipient.id}
-              onVerificationSuccess={(data, meta) => void handleVerificationSuccess(data, meta)}
-              onCancel={() => setShowOtpVerification(false)}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      <TotpPayrollModal
+        open={totpModalOpen}
+        onOpenChange={(open) => {
+          setTotpModalOpen(open)
+          if (!open) {
+            pendingActionRef.current = null
+            setPendingActionLabel(undefined)
+          }
+        }}
+        mode={totpModalMode}
+        actionLabel={pendingActionLabel}
+        enrollment={totpEnrollment}
+        onEnrollmentChange={handleEnrollmentChange}
+        onVerified={handleTotpVerified}
+      />
 
       <Dialog open={showPayrollViewer} onOpenChange={setShowPayrollViewer}>
         <DialogContent className="max-w-5xl p-0">
-          {decryptedPayrollData && payrollMetadata && (
+          {viewerPayrollData && viewerPayrollMeta && (
             <PayrollViewer
-              payrollData={decryptedPayrollData}
-              payrollMeta={payrollMetadata}
+              payrollData={viewerPayrollData}
+              payrollMeta={viewerPayrollMeta}
               onClose={() => setShowPayrollViewer(false)}
             />
           )}

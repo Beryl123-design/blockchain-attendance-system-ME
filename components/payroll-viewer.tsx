@@ -50,9 +50,7 @@ export function PayrollViewer({ payrollData, payrollMeta, onClose }: PayrollView
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
-
-      // Log this access for audit purposes
-      console.log(`Payroll data exported at ${new Date().toISOString()}`)
+      URL.revokeObjectURL(url)
     } catch (error) {
       console.error("Export error:", error)
     } finally {
@@ -73,7 +71,7 @@ export function PayrollViewer({ payrollData, payrollMeta, onClose }: PayrollView
           </div>
           <div className="flex items-center text-green-600 bg-green-50 px-3 py-1 rounded-full text-sm">
             <Shield className="mr-1 h-4 w-4" />
-            Secure Access
+            2FA Verified Access
           </div>
         </div>
       </CardHeader>
@@ -149,8 +147,8 @@ export function PayrollViewer({ payrollData, payrollMeta, onClose }: PayrollView
             <p className="font-medium">Security Notice</p>
           </div>
           <p className="mt-1">
-            This payroll data was securely accessed using one-time password authentication. For security reasons, this
-            session will expire when you close this view.
+            This payroll statement was authorized using live Authenticator App 2FA (RFC 6238 TOTP). All views and exports
+            are recorded in the immutable payroll audit log.
           </p>
         </div>
       </CardContent>

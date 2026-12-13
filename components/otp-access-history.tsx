@@ -18,15 +18,22 @@ export function OTPAccessHistory() {
     try {
       const allLogs = await getAuditLogs({ allUsers: true, max: 100 })
       setLogs(
-        allLogs.filter(
-          (l) =>
-            l.eventType.toLowerCase().includes("otp") ||
-            l.eventType.toLowerCase().includes("payroll") ||
-            l.description.toLowerCase().includes("otp"),
-        ),
+        allLogs.filter((l) => {
+          const ev = l.eventType.toLowerCase()
+          const desc = l.description.toLowerCase()
+          return (
+            ev.includes("2fa") ||
+            ev.includes("totp") ||
+            ev.includes("otp") ||
+            ev.includes("payroll") ||
+            desc.includes("2fa") ||
+            desc.includes("authenticator") ||
+            desc.includes("otp")
+          )
+        }),
       )
     } catch (error) {
-      console.error("Failed to fetch OTP access history:", error)
+      console.error("Failed to fetch 2FA & payroll audit history:", error)
     } finally {
       setLoading(false)
     }
@@ -52,9 +59,11 @@ export function OTPAccessHistory() {
         <div>
           <CardTitle className="flex items-center">
             <Shield className="mr-2 h-5 w-5" />
-            OTP &amp; Payroll Audit History
+            2FA &amp; Payroll Security Audit History
           </CardTitle>
-          <CardDescription>Persisted audit trail for OTP issuance and payroll access events</CardDescription>
+          <CardDescription>
+            Persisted audit trail for Authenticator App 2FA enrollments, verifications, lockouts, and payroll actions
+          </CardDescription>
         </div>
         <Button variant="outline" size="icon" onClick={() => void loadHistory()} disabled={loading}>
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
@@ -115,7 +124,7 @@ export function OTPAccessHistory() {
                 ) : (
                   <TableRow>
                     <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">
-                      {searchTerm ? `No results found for "${searchTerm}"` : "No OTP or payroll access events recorded yet"}
+                      {searchTerm ? `No results found for "${searchTerm}"` : "No 2FA or payroll security events recorded yet"}
                     </TableCell>
                   </TableRow>
                 )}
