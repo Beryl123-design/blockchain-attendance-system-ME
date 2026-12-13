@@ -1,44 +1,91 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Download, FileText, Lock, Shield } from "lucide-react"
+import { DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Download, FileText, Lock, Search, Shield } from "lucide-react"
+
+interface PayrollEmployeeRow {
+  id: string
+  name: string
+  department: string
+  workingDays: string
+  overtime: number
+  leave: number
+  basicSalary: number
+  overtimeAmount: number
+  deductions: number
+  grossSalary: number
+}
 
 interface PayrollViewerProps {
-  payrollData: any
-  payrollMeta: any
+  payrollData: {
+    employees: PayrollEmployeeRow[]
+    summary: {
+      totalEmployees: number
+      totalBasicSalary: number
+      totalOvertimeAmount: number
+      totalDeductions: number
+      totalGrossSalary: number
+    }
+  }
+  payrollMeta: {
+    month: string
+    department: string
+    generatedDate: string
+    authorizedBy?: string
+  }
   onClose: () => void
+}
+
+function formatGhs(amount: number): string {
+  return `₵${amount.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
 export function PayrollViewer({ payrollData, payrollMeta, onClose }: PayrollViewerProps) {
   const [isExporting, setIsExporting] = useState(false)
   const [accessedAt, setAccessedAt] = useState("")
+  const [search, setSearch] = useState("")
 
   useEffect(() => {
     setAccessedAt(new Date().toLocaleString())
   }, [])
 
-  // Format date
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleString()
-  }
+  const formatDate = (dateString: string) => new Date(dateString).toLocaleString()
 
-  // Handle export
+  const visibleEmployees = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!q) return payrollData.employees
+    return payrollData.employees.filter(
+      (emp) => emp.name.toLowerCase().includes(q) || emp.department.toLowerCase().includes(q),
+    )
+  }, [payrollData.employees, search])
+
+  const visibleTotals = useMemo(() => {
+    return visibleEmployees.reduce(
+      (acc, emp) => ({
+        basic: acc.basic + emp.basicSalary,
+        overtime: acc.overtime + emp.overtimeAmount,
+        deductions: acc.deductions + emp.deductions,
+        gross: acc.gross + emp.grossSalary,
+      }),
+      { basic: 0, overtime: 0, deductions: 0, gross: 0 },
+    )
+  }, [visibleEmployees])
+
   const handleExport = () => {
     setIsExporting(true)
 
     try {
-      // Create CSV content
       let csv =
         "Employee,Department,Working Days,Overtime (hrs),Leave Days,Basic Salary (GHS),Overtime (GHS),Deductions (GHS),Gross Salary (GHS)\n"
 
-      payrollData.employees.forEach((employee: any) => {
-        csv += `"${employee.name}","${employee.department}","${employee.workingDays}","${employee.overtime}","${employee.leave}","₵${employee.basicSalary.toFixed(2)}","₵${employee.overtimeAmount.toFixed(2)}","₵${employee.deductions.toFixed(2)}","₵${employee.grossSalary.toFixed(2)}"\n`
+      visibleEmployees.forEach((employee) => {
+        csv += `"${employee.name}","${employee.department}","${employee.workingDays}","${employee.overtime}","${employee.leave}","${employee.basicSalary.toFixed(2)}","${employee.overtimeAmount.toFixed(2)}","${employee.deductions.toFixed(2)}","${employee.grossSalary.toFixed(2)}"\n`
       })
 
-      // Create a blob and trigger download
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
       const url = URL.createObjectURL(blob)
       const link = document.createElement("a")
@@ -59,117 +106,176 @@ export function PayrollViewer({ payrollData, payrollMeta, onClose }: PayrollView
   }
 
   return (
-    <Card className="w-full max-w-4xl mx-auto">
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <div>
-            <CardTitle className="flex items-center text-steel-blue">
-              <FileText className="mr-2" />
-              Payroll Data
-            </CardTitle>
-            <CardDescription>{accessedAt ? `Securely accessed on ${accessedAt}` : "Secure access"}</CardDescription>
+    <div className="flex flex-col max-h-[90vh] w-full min-w-0 bg-white">
+      {/* Compact Sticky Header */}
+      <div className="shrink-0 border-b px-5 py-3.5 pr-12 bg-slate-50/70">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <DialogTitle className="flex items-center gap-2 text-base sm:text-lg font-semibold text-navy">
+              <FileText className="h-4 w-4 text-steel-blue shrink-0" />
+              Secure Payroll Statement — {payrollMeta.month}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+              {accessedAt ? `Accessed ${accessedAt}` : "2FA Verified Session"} • Generated{" "}
+              {formatDate(payrollMeta.generatedDate)}
+            </DialogDescription>
           </div>
-          <div className="flex items-center text-green-600 bg-green-50 px-3 py-1 rounded-full text-sm">
-            <Shield className="mr-1 h-4 w-4" />
+          <div className="inline-flex items-center gap-1.5 rounded-md border border-green-200 bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-700">
+            <Shield className="h-3.5 w-3.5" />
             2FA Verified Access
           </div>
         </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-          <div className="bg-blue-50 p-3 rounded-md">
-            <p className="text-xs text-blue-600 font-medium">Month</p>
-            <p className="font-medium">{payrollMeta.month.charAt(0).toUpperCase() + payrollMeta.month.slice(1)}</p>
-          </div>
-          <div className="bg-blue-50 p-3 rounded-md">
-            <p className="text-xs text-blue-600 font-medium">Department</p>
-            <p className="font-medium">
+
+        {/* Compact KPI + Search Strip */}
+        <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded border bg-white px-2.5 py-1 text-slate-700">
+              <strong className="text-navy">Dept:</strong>{" "}
               {payrollMeta.department === "all"
                 ? "All Departments"
                 : payrollMeta.department.charAt(0).toUpperCase() + payrollMeta.department.slice(1)}
-            </p>
+            </span>
+            <span className="rounded border bg-white px-2.5 py-1 text-slate-700">
+              <strong className="text-navy">Staff:</strong> {visibleEmployees.length}
+              {search ? ` of ${payrollData.employees.length}` : ""}
+            </span>
+            <span className="rounded border border-blue-200 bg-blue-50 px-2.5 py-1 text-navy font-semibold tabular-nums">
+              Total Gross: {formatGhs(visibleTotals.gross)}
+            </span>
           </div>
-          <div className="bg-blue-50 p-3 rounded-md">
-            <p className="text-xs text-blue-600 font-medium">Generated Date</p>
-            <p className="font-medium">{formatDate(payrollMeta.generatedDate)}</p>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+            <Input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter staff or department..."
+              className="h-8 pl-8 text-xs bg-white"
+            />
           </div>
         </div>
+      </div>
 
+      {/* Bounded Scrollable Table Area */}
+      <div className="flex-1 min-h-0 overflow-auto px-5 py-3">
         <div className="rounded-md border overflow-x-auto">
-          <Table>
-            <TableHeader>
+          <Table className="w-full text-xs sm:text-sm">
+            <TableHeader className="sticky top-0 z-10 bg-slate-100/95 backdrop-blur-sm">
               <TableRow>
-                <TableHead>Employee</TableHead>
-                <TableHead>Department</TableHead>
-                <TableHead>Working Days</TableHead>
-                <TableHead>Overtime (hrs)</TableHead>
-                <TableHead>Leave Days</TableHead>
-                <TableHead>Basic Salary (GHS)</TableHead>
-                <TableHead>Overtime (GHS)</TableHead>
-                <TableHead>Deductions (GHS)</TableHead>
-                <TableHead className="text-right">Gross Salary (GHS)</TableHead>
+                <TableHead className="py-2 px-3 whitespace-nowrap font-semibold text-navy">Employee</TableHead>
+                <TableHead className="py-2 px-3 whitespace-nowrap font-semibold text-navy">Department</TableHead>
+                <TableHead className="py-2 px-2.5 whitespace-nowrap text-center font-semibold text-navy">
+                  Days
+                </TableHead>
+                <TableHead className="py-2 px-2.5 whitespace-nowrap text-center font-semibold text-navy">
+                  OT (h)
+                </TableHead>
+                <TableHead className="py-2 px-2.5 whitespace-nowrap text-center font-semibold text-navy">
+                  Leave
+                </TableHead>
+                <TableHead className="py-2 px-3 whitespace-nowrap text-right font-semibold text-navy">
+                  Basic (GHS)
+                </TableHead>
+                <TableHead className="py-2 px-3 whitespace-nowrap text-right font-semibold text-navy">
+                  Overtime
+                </TableHead>
+                <TableHead className="py-2 px-3 whitespace-nowrap text-right font-semibold text-navy">
+                  Deductions
+                </TableHead>
+                <TableHead className="py-2 px-3 whitespace-nowrap text-right font-semibold text-navy">
+                  Gross (GHS)
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {payrollData.employees.map((employee: any) => (
-                <TableRow key={employee.id}>
-                  <TableCell className="font-medium">{employee.name}</TableCell>
-                  <TableCell>{employee.department}</TableCell>
-                  <TableCell>{employee.workingDays}</TableCell>
-                  <TableCell>{employee.overtime}</TableCell>
-                  <TableCell>{employee.leave}</TableCell>
-                  <TableCell>₵{employee.basicSalary.toFixed(2)}</TableCell>
-                  <TableCell>₵{employee.overtimeAmount.toFixed(2)}</TableCell>
-                  <TableCell>₵{employee.deductions.toFixed(2)}</TableCell>
-                  <TableCell className="text-right font-medium">₵{employee.grossSalary.toFixed(2)}</TableCell>
+              {visibleEmployees.length > 0 ? (
+                visibleEmployees.map((employee) => (
+                  <TableRow key={employee.id} className="hover:bg-slate-50/80">
+                    <TableCell className="py-2 px-3 font-medium text-navy whitespace-nowrap">
+                      {employee.name}
+                    </TableCell>
+                    <TableCell className="py-2 px-3 text-slate-700 max-w-[180px] truncate" title={employee.department}>
+                      {employee.department}
+                    </TableCell>
+                    <TableCell className="py-2 px-2.5 text-center tabular-nums whitespace-nowrap">
+                      {employee.workingDays}
+                    </TableCell>
+                    <TableCell className="py-2 px-2.5 text-center tabular-nums whitespace-nowrap">
+                      {employee.overtime}
+                    </TableCell>
+                    <TableCell className="py-2 px-2.5 text-center tabular-nums whitespace-nowrap">
+                      {employee.leave}
+                    </TableCell>
+                    <TableCell className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
+                      {formatGhs(employee.basicSalary)}
+                    </TableCell>
+                    <TableCell className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
+                      {formatGhs(employee.overtimeAmount)}
+                    </TableCell>
+                    <TableCell className="py-2 px-3 text-right tabular-nums whitespace-nowrap">
+                      {formatGhs(employee.deductions)}
+                    </TableCell>
+                    <TableCell className="py-2 px-3 text-right font-semibold text-navy tabular-nums whitespace-nowrap">
+                      {formatGhs(employee.grossSalary)}
+                    </TableCell>
+                  </TableRow>
+                ))
+              ) : (
+                <TableRow>
+                  <TableCell colSpan={9} className="h-20 text-center text-muted-foreground">
+                    No staff match "{search}".
+                  </TableCell>
                 </TableRow>
-              ))}
+              )}
             </TableBody>
-            <TableBody className="bg-muted/50">
-              <TableRow>
-                <TableCell colSpan={5} className="font-bold text-right">
-                  Totals:
-                </TableCell>
-                <TableCell className="font-bold">₵{payrollData.summary.totalBasicSalary.toFixed(2)}</TableCell>
-                <TableCell className="font-bold">₵{payrollData.summary.totalOvertimeAmount.toFixed(2)}</TableCell>
-                <TableCell className="font-bold">₵{payrollData.summary.totalDeductions.toFixed(2)}</TableCell>
-                <TableCell className="text-right font-bold">
-                  ₵{payrollData.summary.totalGrossSalary.toFixed(2)}
-                </TableCell>
-              </TableRow>
-            </TableBody>
+            {visibleEmployees.length > 0 && (
+              <TableBody className="sticky bottom-0 z-10 bg-slate-100 border-t-2 border-slate-200">
+                <TableRow>
+                  <TableCell colSpan={5} className="py-2.5 px-3 font-bold text-right text-navy">
+                    Totals ({visibleEmployees.length} staff):
+                  </TableCell>
+                  <TableCell className="py-2.5 px-3 text-right font-bold tabular-nums whitespace-nowrap">
+                    {formatGhs(visibleTotals.basic)}
+                  </TableCell>
+                  <TableCell className="py-2.5 px-3 text-right font-bold tabular-nums whitespace-nowrap">
+                    {formatGhs(visibleTotals.overtime)}
+                  </TableCell>
+                  <TableCell className="py-2.5 px-3 text-right font-bold tabular-nums whitespace-nowrap">
+                    {formatGhs(visibleTotals.deductions)}
+                  </TableCell>
+                  <TableCell className="py-2.5 px-3 text-right font-bold text-navy tabular-nums whitespace-nowrap">
+                    {formatGhs(visibleTotals.gross)}
+                  </TableCell>
+                </TableRow>
+              </TableBody>
+            )}
           </Table>
         </div>
+      </div>
 
-        <div className="bg-amber-50 p-3 rounded-md text-amber-800 text-sm">
-          <div className="flex items-center">
-            <Lock className="mr-2 h-4 w-4" />
-            <p className="font-medium">Security Notice</p>
-          </div>
-          <p className="mt-1">
-            This payroll statement was authorized using live Authenticator App 2FA (RFC 6238 TOTP). All views and exports
-            are recorded in the immutable payroll audit log.
-          </p>
+      {/* Compact Sticky Footer */}
+      <div className="shrink-0 border-t bg-slate-50/70 px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-3 py-1.5">
+          <Lock className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+          <span>Authorized via Authenticator App 2FA (TOTP) • Logged in Payroll Audit History</span>
         </div>
-      </CardContent>
-      <CardFooter className="flex justify-between">
-        <Button variant="outline" onClick={onClose}>
-          Close
-        </Button>
-        <Button className="bg-steel-blue hover:bg-steel-blue/90" onClick={handleExport} disabled={isExporting}>
-          {isExporting ? (
-            <>
-              <span className="animate-spin mr-2">⏳</span>
-              Exporting...
-            </>
-          ) : (
-            <>
-              <Download className="mr-2 h-4 w-4" />
-              Export CSV
-            </>
-          )}
-        </Button>
-      </CardFooter>
-    </Card>
+
+        <div className="flex items-center justify-end gap-2 shrink-0">
+          <Button variant="outline" size="sm" onClick={onClose}>
+            Close
+          </Button>
+          <Button
+            size="sm"
+            className="bg-steel-blue hover:bg-steel-blue/90"
+            onClick={handleExport}
+            disabled={isExporting || visibleEmployees.length === 0}
+          >
+            <Download className="mr-1.5 h-3.5 w-3.5" />
+            {isExporting ? "Exporting..." : "Export CSV"}
+          </Button>
+        </div>
+      </div>
+    </div>
   )
 }

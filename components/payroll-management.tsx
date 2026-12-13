@@ -631,7 +631,7 @@ export function PayrollManagement() {
       />
 
       <Dialog open={showPayrollViewer} onOpenChange={setShowPayrollViewer}>
-        <DialogContent className="max-w-5xl p-0">
+        <DialogContent className="w-[96vw] max-w-6xl max-h-[90vh] p-0 overflow-hidden flex flex-col gap-0">
           {viewerPayrollData && viewerPayrollMeta && (
             <PayrollViewer
               payrollData={viewerPayrollData}
