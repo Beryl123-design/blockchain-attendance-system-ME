@@ -7,11 +7,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
   Eye,
   List,
   Loader2,
   MapPin,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   Sparkles,
@@ -61,6 +63,7 @@ import {
   isWeekendIso,
   resolveUserDaySchedule,
 } from "@/lib/shift-schedule"
+import { exportShiftRosterCsv, printShiftRosterCalendar } from "@/lib/shift-roster-export"
 
 export type ShiftRosterMode = "employee" | "supervisor" | "director" | "md" | "ciso" | "hr" | "admin"
 
@@ -939,6 +942,73 @@ export function ShiftRosterCalendar({
   const selectedDateHoliday = getGhanaPublicHolidayName(shiftDate)
   const editingExistingEntry = editingEntryId ? rosters.find((r) => r.id === editingEntryId) || null : null
 
+  const exportTargetStaff = useMemo(
+    () => (tierFilter === "my_schedule" ? (currentUserEntry ? [currentUserEntry] : []) : visibleStaff),
+    [tierFilter, currentUserEntry, visibleStaff],
+  )
+
+  const buildExportParams = () => {
+    const activeTierLabel = tierTabs.find((t) => t.id === tierFilter)?.label || "Shift Roster"
+    const filterParts = [
+      activeTierLabel,
+      deptFilter !== "all" ? `Department: ${deptFilter}` : deptScope ? `Department: ${deptScope}` : null,
+      trackFilter === "field_shift"
+        ? "Track: 24/7 Field / Shift"
+        : trackFilter === "office_mon_fri"
+          ? "Track: Mon–Fri Office"
+          : null,
+    ].filter(Boolean)
+
+    return {
+      title: cardTitle,
+      scopeSubtitle: filterParts.join(" · "),
+      monthName: MONTH_NAMES[selectedMonth],
+      year: selectedYear,
+      monthDays,
+      monthHolidays,
+      staffList: exportTargetStaff,
+      rosterByUserDate,
+      leaveByUserDate,
+      exportedByName: profile?.name || "ECG Staff",
+      isPersonalOnly: tierFilter === "my_schedule",
+    }
+  }
+
+  const handleExportCsv = () => {
+    if (exportTargetStaff.length === 0) {
+      toast({
+        title: "Nothing to Export",
+        description: "No staff match the current filter for this month.",
+        variant: "destructive",
+      })
+      return
+    }
+    const label = exportShiftRosterCsv(buildExportParams())
+    toast({
+      title: "Shift Roster Downloaded",
+      description: `Exported ${label} (${exportTargetStaff.length} staff).`,
+    })
+  }
+
+  const handlePrintRoster = () => {
+    if (exportTargetStaff.length === 0) {
+      toast({
+        title: "Nothing to Print",
+        description: "No staff match the current filter for this month.",
+        variant: "destructive",
+      })
+      return
+    }
+    const ok = printShiftRosterCalendar(buildExportParams())
+    if (!ok) {
+      toast({
+        title: "Print Unavailable",
+        description: "Could not open the print view in this browser. Use Export CSV instead.",
+        variant: "destructive",
+      })
+    }
+  }
+
   return (
     <div className="space-y-5">
       {/* Top Summary KPI Strip */}
@@ -1041,6 +1111,28 @@ export function ShiftRosterCalendar({
             <Button variant="outline" size="sm" onClick={() => void loadData()} disabled={isLoading}>
               <RefreshCw className={cn("h-3.5 w-3.5 mr-1.5", isLoading && "animate-spin")} />
               Refresh
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={isLoading || exportTargetStaff.length === 0}
+              title="Download this month's color-coded shift roster as a CSV spreadsheet"
+            >
+              <Download className="h-3.5 w-3.5 mr-1.5 text-steel-blue" />
+              Export CSV
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handlePrintRoster}
+              disabled={isLoading || exportTargetStaff.length === 0}
+              title="Print or save this month's landscape color-coded shift roster as PDF"
+            >
+              <Printer className="h-3.5 w-3.5 mr-1.5 text-steel-blue" />
+              Print / PDF
             </Button>
             {canPublish && (
               <>

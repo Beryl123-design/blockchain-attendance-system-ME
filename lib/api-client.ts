@@ -3241,6 +3241,10 @@ export async function getBlockchainStatus(): Promise<{
       contractAddress: null,
       signerAddress: null,
       totalAnchored: null,
+      hint:
+        res.status === 401
+          ? "Session verification failed for blockchain status. Please refresh or sign in again."
+          : `Unable to fetch blockchain status (HTTP ${res.status}).`,
     }
   }
   return res.json()

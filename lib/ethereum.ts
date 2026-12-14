@@ -208,9 +208,11 @@ export async function verifyFirebaseBearerToken(
       },
     )
     if (!res.ok) return null
-    const data = (await res.json()) as { users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }> }
+    const data = (await res.json()) as {
+      users?: Array<{ localId?: string; email?: string; emailVerified?: boolean; disabled?: boolean }>
+    }
     const user = data.users?.[0]
-    if (!user?.localId || !user.emailVerified) return null
+    if (!user?.localId || user.disabled) return null
     return { uid: user.localId, email: user.email || "" }
   } catch {
     return null
