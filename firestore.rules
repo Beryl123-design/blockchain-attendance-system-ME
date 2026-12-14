@@ -1312,11 +1312,13 @@ service cloud.firestore {
         && (
           isPrivilegedStaff()
           || (resource != null && existing().employeeId == request.auth.uid)
+          || (resource != null && hasUserProfile() && existing().department == currentUserDoc().data.department)
         );
       allow list: if isSignedIn()
         && (
           isPrivilegedStaff()
           || existing().employeeId == request.auth.uid
+          || (hasUserProfile() && existing().department == currentUserDoc().data.department)
         );
 
       allow create: if isSignedIn()
@@ -1325,7 +1327,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().publishedById == request.auth.uid
-        && (isAdmin() || isHR() || isSupervisor())
+        && (isAdmin() || isHR() || isSupervisor() || hasRole(['director', 'md']))
         && exists(/databases/$(database)/documents/users/$(incoming().employeeId));
 
       allow update: if isSignedIn()
@@ -1335,14 +1337,14 @@ service cloud.firestore {
         && incoming().publishedById == existing().publishedById
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (isAdmin() || isHR() || isSupervisor())
+        && (isAdmin() || isHR() || isSupervisor() || hasRole(['director', 'md']))
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'shiftDate', 'shiftType', 'startTime', 'endTime', 'location', 'notes', 'updatedAt'
         ]);
 
       allow delete: if isSignedIn()
         && isValidId(rosterId)
-        && (isAdmin() || isHR() || isSupervisor());
+        && (isAdmin() || isHR() || isSupervisor() || hasRole(['director', 'md']));
     }
   }
 }

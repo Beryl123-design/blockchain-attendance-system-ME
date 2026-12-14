@@ -2966,6 +2966,7 @@ function normalizeShiftRosterDoc(id: string, data: Record<string, any>): ShiftRo
 export async function getShiftRosters(options?: {
   allUsers?: boolean
   employeeId?: string
+  department?: string
 }): Promise<ShiftRosterRecord[]> {
   const uid = getFirebaseAuth().currentUser?.uid
   if (!uid) return []
@@ -2973,8 +2974,10 @@ export async function getShiftRosters(options?: {
   const path = "shiftRosters"
   try {
     const q = options?.allUsers
-      ? query(collection(getFirebaseDb(), path), limit(600))
-      : query(collection(getFirebaseDb(), path), where("employeeId", "==", options?.employeeId || uid), limit(120))
+      ? query(collection(getFirebaseDb(), path), limit(1000))
+      : options?.department
+        ? query(collection(getFirebaseDb(), path), where("department", "==", options.department), limit(400))
+        : query(collection(getFirebaseDb(), path), where("employeeId", "==", options?.employeeId || uid), limit(120))
     const snap = await getDocs(q)
     return snap.docs
       .map((d) => normalizeShiftRosterDoc(d.id, d.data()))

@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Eye,
   List,
   Loader2,
   MapPin,
@@ -15,6 +16,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Users,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -47,6 +49,7 @@ import {
   type LeaveApplication,
   type ShiftRosterRecord,
   type ShiftRosterType,
+  type UserRole,
 } from "@/lib/api-client"
 import {
   OVERLAY_CODE_CONFIG,
@@ -59,12 +62,18 @@ import {
   resolveUserDaySchedule,
 } from "@/lib/shift-schedule"
 
+export type ShiftRosterMode = "employee" | "supervisor" | "director" | "md" | "ciso" | "hr" | "admin"
+
 export interface ShiftRosterCalendarProps {
-  mode: "employee" | "supervisor" | "hr" | "admin"
+  mode: ShiftRosterMode
   department?: string
+  supervisedDepartments?: string[]
   teamMembers?: AppUser[]
   onChanged?: () => void
 }
+
+type TierFilter = "my_schedule" | "dept_roster" | "executives" | "heads" | "ground" | "all_scope"
+type RotationPreset = "rotating_4_2" | "field_weekend_standby" | "mon_fri_office"
 
 const WEEKDAY_SHORT = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
 const MONTH_NAMES = [
@@ -82,7 +91,39 @@ const MONTH_NAMES = [
   "December",
 ]
 
-type RotationPreset = "rotating_4_2" | "field_weekend_standby" | "mon_fri_office"
+const ROLE_SORT_RANK: Record<UserRole, number> = {
+  md: 0,
+  ciso: 1,
+  director: 2,
+  supervisor: 3,
+  hr: 4,
+  admin: 5,
+  employee: 6,
+}
+
+const ROLE_BADGE_META: Record<UserRole, { label: string; className: string }> = {
+  md: { label: "MD", className: "bg-indigo-100 text-indigo-900 border-indigo-200" },
+  ciso: { label: "CISO", className: "bg-emerald-100 text-emerald-900 border-emerald-200" },
+  director: { label: "Director", className: "bg-purple-100 text-purple-900 border-purple-200" },
+  supervisor: { label: "Dept Head", className: "bg-blue-100 text-blue-900 border-blue-200" },
+  hr: { label: "HR", className: "bg-cyan-100 text-cyan-900 border-cyan-200" },
+  admin: { label: "Admin", className: "bg-slate-200 text-slate-800 border-slate-300" },
+  employee: { label: "Staff", className: "bg-slate-100 text-slate-600 border-slate-200" },
+}
+
+function getDefaultTierForMode(mode: ShiftRosterMode): TierFilter {
+  if (mode === "employee") return "my_schedule"
+  if (mode === "md" || mode === "ciso") return "executives"
+  return "all_scope"
+}
+
+function isExecutiveRole(role: UserRole): boolean {
+  return role === "md" || role === "ciso" || role === "director"
+}
+
+function isHeadRole(role: UserRole): boolean {
+  return role === "supervisor" || role === "hr" || role === "admin"
+}
 
 function getTodayIso(): string {
   const now = new Date()
@@ -98,9 +139,36 @@ function getDaysInMonth(year: number, monthIndex0: number): string[] {
   return list
 }
 
+function profileToAppUser(profile: NonNullable<ReturnType<typeof useAuth>["profile"]>): AppUser {
+  return {
+    id: profile.uid,
+    uid: profile.uid,
+    name: profile.name,
+    email: profile.email,
+    department: profile.department,
+    role: profile.role,
+    jobTitle: profile.jobTitle || "Staff",
+    status: "Active",
+    createdAt: "",
+  }
+}
+
+function dedupeUsersByUid(users: AppUser[]): AppUser[] {
+  const map = new Map<string, AppUser>()
+  for (const u of users) {
+    const key = u.uid || u.id
+    if (!key) continue
+    if (!map.has(key)) {
+      map.set(key, u)
+    }
+  }
+  return Array.from(map.values())
+}
+
 export function ShiftRosterCalendar({
   mode,
   department,
+  supervisedDepartments,
   teamMembers,
   onChanged,
 }: ShiftRosterCalendarProps) {
@@ -109,6 +177,7 @@ export function ShiftRosterCalendar({
   const nowRef = useMemo(() => new Date(), [])
 
   const [viewMode, setViewMode] = useState<"calendar" | "list">("calendar")
+  const [tierFilter, setTierFilter] = useState<TierFilter>(() => getDefaultTierForMode(mode))
   const [selectedYear, setSelectedYear] = useState(nowRef.getFullYear())
   const [selectedMonth, setSelectedMonth] = useState(nowRef.getMonth()) // 0-indexed
   const [trackFilter, setTrackFilter] = useState<"all" | "field_shift" | "office_mon_fri">("all")
@@ -143,57 +212,125 @@ export function ShiftRosterCalendar({
   const [rotationLocation, setRotationLocation] = useState("ECG Accra West (Avenor) / Field Zone")
   const [isGenerating, setIsGenerating] = useState(false)
 
-  const canPublish = mode === "supervisor" || mode === "hr" || mode === "admin"
+  // Reset default tier when mode changes
+  useEffect(() => {
+    setTierFilter(getDefaultTierForMode(mode))
+    setDeptFilter("all")
+  }, [mode])
+
+  // CISO & employees are read-only; Supervisors, Directors, MD, HR, Admin can publish/edit within their scope
+  const canPublish =
+    mode === "supervisor" || mode === "director" || mode === "md" || mode === "hr" || mode === "admin"
+  const canReadEnterpriseRosters = mode !== "employee"
+
   const deptScope = useMemo(
     () => (mode === "supervisor" ? normalizeDepartmentName(department || profile?.department) : ""),
     [mode, department, profile?.department],
   )
 
-  useEffect(() => {
-    if (teamMembers && teamMembers.length > 0) {
-      setStaffDirectory(teamMembers)
-    }
-  }, [teamMembers])
+  const employeeDeptLabel = useMemo(
+    () => normalizeDepartmentName(department || profile?.department) || profile?.department || "My Department",
+    [department, profile?.department],
+  )
+
+  const normalizedDirectorDepts = useMemo(
+    () => (supervisedDepartments || []).map((d) => normalizeDepartmentName(d)).filter(Boolean),
+    [supervisedDepartments],
+  )
 
   const loadData = useCallback(async () => {
     if (!profile) return
     setIsLoading(true)
     try {
-      const [rows, leaveRes, usersList] = await Promise.all([
-        getShiftRosters({ allUsers: canPublish, employeeId: profile.uid }),
-        getLeaveApplications({ allUsers: canPublish }).catch(() => ({ applications: [] as LeaveApplication[] })),
-        canPublish && (!teamMembers || teamMembers.length === 0)
-          ? getUsers(profile).catch(() => [] as AppUser[])
-          : Promise.resolve(teamMembers || []),
-      ])
+      const me = profileToAppUser(profile)
 
-      const scopedRosters = deptScope
-        ? rows.filter((r) => departmentsMatch(r.department, deptScope) || r.employeeId === profile.uid)
-        : rows
+      if (mode === "employee") {
+        // Employees fetch their own shifts + their department's published shifts (PII-free, Firestore-rule enforced)
+        const rawProfileDept = profile.department || ""
+        const [myRows, deptRows, leaveRes] = await Promise.all([
+          getShiftRosters({ employeeId: profile.uid }).catch(() => [] as ShiftRosterRecord[]),
+          rawProfileDept
+            ? getShiftRosters({ department: rawProfileDept }).catch(() => [] as ShiftRosterRecord[])
+            : Promise.resolve([] as ShiftRosterRecord[]),
+          getLeaveApplications({ allUsers: false }).catch(() => ({ applications: [] as LeaveApplication[] })),
+        ])
 
-      setRosters(scopedRosters)
-      setApprovedLeaves(leaveRes.applications.filter((l) => l.status === "approved"))
+        // Merge & deduplicate by shift roster ID
+        const mergedMap = new Map<string, ShiftRosterRecord>()
+        for (const r of [...myRows, ...deptRows]) {
+          mergedMap.set(r.id, r)
+        }
+        const mergedRosters = Array.from(mergedMap.values()).sort(
+          (a, b) => a.shiftDate.localeCompare(b.shiftDate) || a.startTime.localeCompare(b.startTime),
+        )
+        setRosters(mergedRosters)
+        setApprovedLeaves(leaveRes.applications.filter((l) => l.status === "approved"))
 
-      if (canPublish) {
-        const eligible = deptScope
-          ? usersList.filter((u) => departmentsMatch(u.department, deptScope) && u.status === "Active")
-          : usersList.filter((u) => u.status === "Active")
-        setStaffDirectory(eligible)
-      } else {
-        setStaffDirectory([
-          {
-            id: profile.uid,
-            uid: profile.uid,
-            name: profile.name,
-            email: profile.email,
-            department: profile.department,
-            role: profile.role,
-            jobTitle: profile.jobTitle || "Staff",
+        // Derive department teammate rows safely from published shift rosters (no PII from users collection)
+        const teammateMap = new Map<string, AppUser>()
+        teammateMap.set(me.uid, me)
+        for (const r of mergedRosters) {
+          if (!r.employeeId || teammateMap.has(r.employeeId)) continue
+          teammateMap.set(r.employeeId, {
+            id: r.employeeId,
+            uid: r.employeeId,
+            name: r.employeeName || "Teammate",
+            email: "",
+            department: r.department || employeeDeptLabel,
+            role: "employee",
+            jobTitle: "Department Teammate",
             status: "Active",
             createdAt: "",
-          },
-        ])
+          })
+        }
+        setStaffDirectory(Array.from(teammateMap.values()))
+        return
       }
+
+      // Privileged / Supervisory / Executive modes
+      const [rows, leaveRes, fetchedUsers] = await Promise.all([
+        getShiftRosters({ allUsers: true }),
+        getLeaveApplications({ allUsers: true }).catch(() => ({ applications: [] as LeaveApplication[] })),
+        !teamMembers || teamMembers.length === 0
+          ? getUsers(profile).catch(() => [] as AppUser[])
+          : Promise.resolve(teamMembers),
+      ])
+
+      const activeUsers = dedupeUsersByUid([me, ...fetchedUsers]).filter((u) => u.status === "Active" || u.uid === me.uid)
+
+      let scopedUsers: AppUser[] = activeUsers
+      if (mode === "supervisor" && deptScope) {
+        // Department Head sees themselves + peer supervisors/staff in their own department (never higher executive tiers)
+        scopedUsers = activeUsers.filter((u) => {
+          if (u.uid === me.uid || u.id === me.uid) return true
+          if (isExecutiveRole(u.role)) return false
+          return departmentsMatch(u.department, deptScope)
+        })
+      } else if (mode === "director") {
+        // Directorate Head sees themselves + Department Heads & staff in their supervised departments
+        scopedUsers = activeUsers.filter((u) => {
+          if (u.uid === me.uid || u.id === me.uid) return true
+          if (isExecutiveRole(u.role)) return false
+          if (normalizedDirectorDepts.length === 0) return true
+          return normalizedDirectorDepts.some((d) => departmentsMatch(u.department, d))
+        })
+      }
+
+      const allowedUserIds = new Set(scopedUsers.flatMap((u) => [u.uid, u.id]))
+      const scopedRosters =
+        mode === "supervisor" && deptScope
+          ? rows.filter((r) => allowedUserIds.has(r.employeeId) || departmentsMatch(r.department, deptScope))
+          : mode === "director"
+            ? rows.filter(
+                (r) =>
+                  allowedUserIds.has(r.employeeId) ||
+                  normalizedDirectorDepts.some((d) => departmentsMatch(r.department, d)),
+              )
+            : rows
+
+      setStaffDirectory(scopedUsers)
+      setRosters(scopedRosters)
+      setApprovedLeaves(leaveRes.applications.filter((l) => l.status === "approved"))
     } catch (error) {
       toast({
         title: "Failed to Load Shift Roster",
@@ -203,7 +340,7 @@ export function ShiftRosterCalendar({
     } finally {
       setIsLoading(false)
     }
-  }, [profile, canPublish, deptScope, teamMembers])
+  }, [profile, mode, deptScope, employeeDeptLabel, normalizedDirectorDepts, teamMembers])
 
   useEffect(() => {
     void loadData()
@@ -247,18 +384,112 @@ export function ShiftRosterCalendar({
     return map
   }, [approvedLeaves, monthDays])
 
+  const currentUserEntry = useMemo(() => {
+    if (!profile) return staffDirectory[0] || null
+    return staffDirectory.find((u) => u.uid === profile.uid || u.id === profile.uid) || profileToAppUser(profile)
+  }, [profile, staffDirectory])
+
+  // Group department shift partners by date & shift type (used in Employee personal calendar & partner summary)
+  const partnersByDate = useMemo(() => {
+    const map = new Map<string, ShiftRosterRecord[]>()
+    if (!profile) return map
+    for (const r of rosters) {
+      if (r.employeeId === profile.uid) continue
+      const cfg = SHIFT_TYPE_CONFIG[r.shiftType]
+      if (!cfg?.isWorkingShift) continue
+      const list = map.get(r.shiftDate) || []
+      list.push(r)
+      map.set(r.shiftDate, list)
+    }
+    return map
+  }, [rosters, profile])
+
+  // Compute today's & upcoming shift partnerships for the signed-in employee
+  const employeePartnerships = useMemo(() => {
+    if (mode !== "employee" || !profile) {
+      return { todayPartners: [] as ShiftRosterRecord[], upcomingDays: [] as Array<{ date: string; myShift: ShiftRosterRecord; partners: ShiftRosterRecord[] }> }
+    }
+    const myTodayRoster = rosterByUserDate.get(`${profile.uid}__${todayIso}`) || null
+    const allTodayDeptPartners = partnersByDate.get(todayIso) || []
+    const todayPartners = myTodayRoster
+      ? allTodayDeptPartners.filter((p) => p.shiftType === myTodayRoster.shiftType)
+      : allTodayDeptPartners
+
+    const myUpcomingShifts = rosters
+      .filter((r) => r.employeeId === profile.uid && r.shiftDate >= todayIso && SHIFT_TYPE_CONFIG[r.shiftType]?.isWorkingShift)
+      .slice(0, 6)
+
+    const upcomingDays = myUpcomingShifts
+      .map((myShift) => {
+        const dayTeammates = partnersByDate.get(myShift.shiftDate) || []
+        const sameShiftPartners = dayTeammates.filter((p) => p.shiftType === myShift.shiftType)
+        return {
+          date: myShift.shiftDate,
+          myShift,
+          partners: sameShiftPartners.length > 0 ? sameShiftPartners : dayTeammates,
+        }
+      })
+      .filter((item) => item.partners.length > 0)
+      .slice(0, 4)
+
+    return { todayPartners, upcomingDays }
+  }, [mode, profile, rosterByUserDate, todayIso, partnersByDate, rosters])
+
+  // Tier counts for clear hierarchy tabs
+  const tierCounts = useMemo(() => {
+    let executives = 0
+    let heads = 0
+    let ground = 0
+    for (const u of staffDirectory) {
+      if (isExecutiveRole(u.role)) executives += 1
+      else if (isHeadRole(u.role)) heads += 1
+      else ground += 1
+    }
+    return {
+      all: staffDirectory.length,
+      executives,
+      heads,
+      ground,
+    }
+  }, [staffDirectory])
+
+  // Filter staff by active hierarchy tier first (so department dropdown reflects relevant departments)
+  const tierFilteredStaff = useMemo(() => {
+    if (tierFilter === "my_schedule") {
+      return currentUserEntry ? [currentUserEntry] : []
+    }
+    if (tierFilter === "executives") {
+      return staffDirectory.filter((u) => isExecutiveRole(u.role))
+    }
+    if (tierFilter === "heads") {
+      return staffDirectory.filter((u) => isHeadRole(u.role))
+    }
+    if (tierFilter === "ground") {
+      return staffDirectory.filter((u) => u.role === "employee")
+    }
+    return staffDirectory
+  }, [staffDirectory, tierFilter, currentUserEntry])
+
   const availableDepartments = useMemo(() => {
     const set = new Set<string>()
-    for (const u of staffDirectory) {
+    for (const u of tierFilteredStaff) {
       const norm = normalizeDepartmentName(u.department)
       if (norm) set.add(norm)
     }
     return Array.from(set).sort()
-  }, [staffDirectory])
+  }, [tierFilteredStaff])
+
+  // Reset deptFilter if switching tiers makes the selected department unavailable
+  useEffect(() => {
+    if (deptFilter !== "all" && !availableDepartments.includes(deptFilter)) {
+      setDeptFilter("all")
+    }
+  }, [availableDepartments, deptFilter])
 
   const visibleStaff = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    return staffDirectory
+    const myUid = profile?.uid || ""
+    return tierFilteredStaff
       .filter((u) => {
         const isField = isFieldShiftDepartment(u.department)
         if (trackFilter === "field_shift" && !isField) return false
@@ -272,28 +503,50 @@ export function ShiftRosterCalendar({
         )
       })
       .sort((a, b) => {
-        // Group Field/Shift crews first so rotating schedules are front-and-center
+        // Pin signed-in user first in their own department/personal roster
+        const aIsMe = a.uid === myUid || a.id === myUid ? 0 : 1
+        const bIsMe = b.uid === myUid || b.id === myUid ? 0 : 1
+        if (mode === "employee" || mode === "supervisor") {
+          if (aIsMe !== bIsMe) return aIsMe - bIsMe
+        }
+        // Sort by organizational tier rank first (MD -> CISO -> Director -> Dept Head -> HR/Admin -> Staff)
+        const aRank = ROLE_SORT_RANK[a.role] ?? 9
+        const bRank = ROLE_SORT_RANK[b.role] ?? 9
+        if (aRank !== bRank) return aRank - bRank
+        if (aIsMe !== bIsMe) return aIsMe - bIsMe
+        // Within ground staff, group Field/Shift crews first so rotating schedules stand out
         const aField = isFieldShiftDepartment(a.department) ? 0 : 1
         const bField = isFieldShiftDepartment(b.department) ? 0 : 1
         if (aField !== bField) return aField - bField
         return a.department.localeCompare(b.department) || a.name.localeCompare(b.name)
       })
-  }, [staffDirectory, trackFilter, deptFilter, searchQuery])
+  }, [tierFilteredStaff, trackFilter, deptFilter, searchQuery, profile?.uid, mode])
 
-  // KPI metrics for top strip
+  const visibleStaffIdSet = useMemo(
+    () => new Set(visibleStaff.flatMap((u) => [u.uid, u.id])),
+    [visibleStaff],
+  )
+
+  // KPI metrics for top strip (computed over current visible/scoped tier so numbers stay meaningful)
   const kpis = useMemo(() => {
+    const kpiStaff = tierFilter === "my_schedule" && currentUserEntry ? [currentUserEntry] : visibleStaff
+    const kpiIds = new Set(kpiStaff.flatMap((u) => [u.uid, u.id]))
+
     let expectedToday = 0
-    for (const u of staffDirectory) {
+    for (const u of kpiStaff) {
       const uid = u.uid || u.id
       const rosterEntry = rosterByUserDate.get(`${uid}__${todayIso}`) || null
       const leaveEntry =
-        approvedLeaves.find((l) => (l.userId === uid || l.userId === u.id) && l.startDate <= todayIso && l.endDate >= todayIso) ||
-        null
+        approvedLeaves.find(
+          (l) => (l.userId === uid || l.userId === u.id) && l.startDate <= todayIso && l.endDate >= todayIso,
+        ) || null
       const resolved = resolveUserDaySchedule({ user: u, isoDate: todayIso, rosterEntry, leaveEntry })
       if (resolved.isExpectedOnDuty) expectedToday += 1
     }
 
-    const monthPublished = rosters.filter((r) => r.shiftDate.startsWith(monthPrefix))
+    const monthPublished = rosters.filter(
+      (r) => r.shiftDate.startsWith(monthPrefix) && (kpiIds.size === 0 || kpiIds.has(r.employeeId)),
+    )
     const fieldOrRotatingMonth = monthPublished.filter(
       (r) =>
         r.shiftType === "field_duty" ||
@@ -309,16 +562,18 @@ export function ShiftRosterCalendar({
 
     return {
       expectedToday,
+      staffInView: kpiStaff.length,
       fieldOrRotatingMonth,
       holidayDutyMonth,
       holidayCount: monthHolidays.length,
     }
-  }, [staffDirectory, rosterByUserDate, approvedLeaves, todayIso, rosters, monthPrefix, monthHolidays.length])
+  }, [tierFilter, currentUserEntry, visibleStaff, rosterByUserDate, approvedLeaves, todayIso, rosters, monthPrefix, monthHolidays.length])
 
   const filteredListEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return rosters.filter((r) => {
       if (dateFilter === "upcoming" && r.shiftDate < todayIso) return false
+      if (visibleStaffIdSet.size > 0 && !visibleStaffIdSet.has(r.employeeId)) return false
       if (deptFilter !== "all" && !departmentsMatch(r.department, deptFilter)) return false
       const isField = isFieldShiftDepartment(r.department)
       if (trackFilter === "field_shift" && !isField) return false
@@ -331,7 +586,7 @@ export function ShiftRosterCalendar({
         r.shiftDate.includes(q)
       )
     })
-  }, [rosters, dateFilter, todayIso, deptFilter, trackFilter, searchQuery])
+  }, [rosters, dateFilter, todayIso, visibleStaffIdSet, deptFilter, trackFilter, searchQuery])
 
   const goPrevMonth = () => {
     if (selectedMonth === 0) {
@@ -528,7 +783,6 @@ export function ShiftRosterCalendar({
 
         let chosenType: ShiftRosterType
         if (rotationPreset === "rotating_4_2") {
-          // 24/7 continuous shift rotation — explicitly includes weekends & Ghana Public Holidays
           chosenType = rotatingCycle[i % rotatingCycle.length]
         } else if (rotationPreset === "field_weekend_standby") {
           if (weekend || holiday) {
@@ -537,7 +791,6 @@ export function ShiftRosterCalendar({
             chosenType = "field_duty"
           }
         } else {
-          // Mon–Fri office schedule — skips weekends & Ghana PH by setting off_duty on weekends and skipping PH
           if (holiday) continue
           chosenType = weekend ? "off_duty" : "day_office"
         }
@@ -599,8 +852,8 @@ export function ShiftRosterCalendar({
     }
   }
 
-  // Build traditional Mon–Sun monthly calendar cells for Employee personal view
-  const employeeCalendarGrid = useMemo(() => {
+  // Build traditional Mon–Sun monthly calendar cells for personal "My Shifts" view
+  const personalCalendarGrid = useMemo(() => {
     const firstDt = new Date(Date.UTC(selectedYear, selectedMonth, 1))
     const mondayOffset = (firstDt.getUTCDay() + 6) % 7 // Mon=0 .. Sun=6
     const cells: Array<{ isoDate: string | null }> = []
@@ -610,6 +863,79 @@ export function ShiftRosterCalendar({
     return cells
   }, [selectedYear, selectedMonth, monthDays])
 
+  // Build dynamic hierarchy tier tabs based on user role
+  const tierTabs = useMemo<Array<{ id: TierFilter; label: string; count?: number }>>(() => {
+    if (mode === "employee") {
+      return [
+        { id: "my_schedule", label: "My Shifts" },
+        { id: "dept_roster", label: `${employeeDeptLabel} Roster`, count: staffDirectory.length },
+      ]
+    }
+    if (mode === "supervisor") {
+      return [
+        { id: "all_scope", label: `${deptScope || "Department"} Roster`, count: tierCounts.all },
+        { id: "my_schedule", label: "My Shifts" },
+      ]
+    }
+    if (mode === "director") {
+      return [
+        { id: "all_scope", label: "All Directorate", count: tierCounts.all },
+        { id: "heads", label: "Dept Heads", count: tierCounts.heads },
+        { id: "ground", label: "Ground Staff", count: tierCounts.ground },
+        { id: "my_schedule", label: "My Shifts" },
+      ]
+    }
+    // MD, CISO, HR, Admin
+    return [
+      { id: "executives", label: "Executives & Directors", count: tierCounts.executives },
+      { id: "heads", label: "Dept Heads", count: tierCounts.heads },
+      { id: "ground", label: "Ground Staff", count: tierCounts.ground },
+      { id: "all_scope", label: "All Staff", count: tierCounts.all },
+      { id: "my_schedule", label: "My Shifts" },
+    ]
+  }, [mode, employeeDeptLabel, staffDirectory.length, deptScope, tierCounts])
+
+  const cardTitle = useMemo(() => {
+    if (mode === "employee") {
+      return tierFilter === "dept_roster"
+        ? `${employeeDeptLabel} Shift Roster (Read-Only)`
+        : "My Monthly Shift Roster & Shift Partners"
+    }
+    if (mode === "supervisor") {
+      return `${deptScope || "Department"} Shift Roster Calendar`
+    }
+    if (mode === "director") {
+      return "Directorate Shift Roster Calendar"
+    }
+    if (mode === "md") {
+      return "Executive & Enterprise Shift Roster"
+    }
+    if (mode === "ciso") {
+      return "Enterprise Shift Roster (Read-Only Oversight)"
+    }
+    return "ECG Monthly Shift Roster Calendar"
+  }, [mode, tierFilter, employeeDeptLabel, deptScope])
+
+  const cardDescription = useMemo(() => {
+    if (mode === "employee") {
+      return tierFilter === "dept_roster"
+        ? `Read-only monthly schedule for ${employeeDeptLabel} so you can see who is partnered with you on shift.`
+        : "Your color-coded monthly duty schedule, shift partners in your department, approved leave, weekends, and Ghana Public Holidays (PH)."
+    }
+    if (mode === "ciso") {
+      return "Independent read-only visibility across Executives, Directorate Heads, Department Heads, and Ground Staff schedules."
+    }
+    if (mode === "director") {
+      return "Your own schedule plus every Department Head and staff member in your Directorate. Click any cell to assign or adjust shifts."
+    }
+    if (mode === "md") {
+      return "View and coordinate schedules across Executives, Directorate Heads, Department Heads, and Ground Staff. Click any cell to publish shifts."
+    }
+    return "Click any calendar cell to assign or edit shifts. Mon–Fri office staff automatically observe weekends & Ghana Public Holidays (PH); field crews follow published shift coverage."
+  }, [mode, tierFilter, employeeDeptLabel])
+
+  const showMatrixView = viewMode === "calendar" && tierFilter !== "my_schedule"
+  const showPersonalCalendarView = viewMode === "calendar" && tierFilter === "my_schedule"
   const selectedDateHoliday = getGhanaPublicHolidayName(shiftDate)
   const editingExistingEntry = editingEntryId ? rosters.find((r) => r.id === editingEntryId) || null : null
 
@@ -622,7 +948,12 @@ export function ShiftRosterCalendar({
             <CardTitle className="text-xs font-medium text-muted-foreground">Expected On Duty Today</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-steel-blue">{kpis.expectedToday}</div>
+            <div className="text-2xl font-bold text-steel-blue">
+              {kpis.expectedToday}
+              {kpis.staffInView > 1 && (
+                <span className="text-sm font-normal text-muted-foreground"> / {kpis.staffInView}</span>
+              )}
+            </div>
             <p className="text-xs text-muted-foreground mt-0.5">
               {getGhanaPublicHolidayName(todayIso)
                 ? `PH: ${getGhanaPublicHolidayName(todayIso)}`
@@ -638,9 +969,7 @@ export function ShiftRosterCalendar({
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-teal-700">{kpis.fieldOrRotatingMonth}</div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Published in {MONTH_NAMES[selectedMonth]}
-            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">Published in {MONTH_NAMES[selectedMonth]}</p>
           </CardContent>
         </Card>
         <Card>
@@ -658,7 +987,10 @@ export function ShiftRosterCalendar({
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-purple-700">{kpis.holidayCount}</div>
-            <p className="text-xs text-muted-foreground mt-0.5 truncate" title={monthHolidays.map((h) => `${h.date.slice(8)} ${h.name}`).join(", ")}>
+            <p
+              className="text-xs text-muted-foreground mt-0.5 truncate"
+              title={monthHolidays.map((h) => `${h.date.slice(8)} ${h.name}`).join(", ")}
+            >
               {monthHolidays.length > 0
                 ? monthHolidays.map((h) => `${Number(h.date.slice(8))} ${h.name.split(" ")[0]}`).join(" · ")
                 : `None in ${MONTH_NAMES[selectedMonth]}`}
@@ -671,19 +1003,17 @@ export function ShiftRosterCalendar({
       <Card>
         <CardHeader className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-4">
           <div>
-            <CardTitle className="text-navy flex items-center gap-2">
-              <CalendarRange className="h-5 w-5 text-steel-blue" />
-              {mode === "employee"
-                ? "My Monthly Shift Roster & Ghana Holidays"
-                : deptScope
-                  ? `${deptScope} Shift Roster Calendar`
-                  : "ECG Monthly Shift Roster Calendar"}
+            <CardTitle className="text-navy flex flex-wrap items-center gap-2">
+              <CalendarRange className="h-5 w-5 text-steel-blue shrink-0" />
+              <span>{cardTitle}</span>
+              {!canPublish && (
+                <Badge variant="outline" className="text-[10px] font-medium bg-slate-50 text-slate-700 border-slate-200">
+                  <Eye className="h-3 w-3 mr-1" />
+                  Read-Only
+                </Badge>
+              )}
             </CardTitle>
-            <CardDescription>
-              {canPublish
-                ? "Click any calendar cell to assign or edit shifts. Mon–Fri office staff automatically observe weekends & Ghana Public Holidays (PH); field crews follow published shift coverage."
-                : "Your color-coded monthly duty schedule, approved leave, weekend rest, and Ghana Public Holidays (PH)."}
-            </CardDescription>
+            <CardDescription className="mt-1">{cardDescription}</CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-md border bg-slate-50 p-0.5">
@@ -719,8 +1049,9 @@ export function ShiftRosterCalendar({
                   variant="outline"
                   className="border-steel-blue/40 text-navy hover:bg-blue-50"
                   onClick={() => {
-                    if (!rotationEmployeeId && visibleStaff[0]) {
-                      setRotationEmployeeId(visibleStaff[0].uid || visibleStaff[0].id)
+                    const target = visibleStaff[0] || staffDirectory[0]
+                    if (!rotationEmployeeId && target) {
+                      setRotationEmployeeId(target.uid || target.id)
                     }
                     setRotationOpen(true)
                   }}
@@ -749,7 +1080,79 @@ export function ShiftRosterCalendar({
         </CardHeader>
 
         <CardContent className="space-y-4">
-          {/* Month Navigation + Filters */}
+          {/* Hierarchy Tier / Scope Tabs */}
+          <div className="flex flex-wrap items-center gap-1.5 border-b pb-3">
+            {tierTabs.map((tab) => {
+              const active = tierFilter === tab.id
+              return (
+                <Button
+                  key={tab.id}
+                  type="button"
+                  size="sm"
+                  variant={active ? "default" : "outline"}
+                  className={cn(
+                    "h-8 px-3 text-xs",
+                    active ? "bg-navy text-white hover:bg-navy/90" : "bg-white text-slate-700 hover:bg-slate-50",
+                  )}
+                  onClick={() => setTierFilter(tab.id)}
+                >
+                  <span>{tab.label}</span>
+                  {typeof tab.count === "number" && (
+                    <span
+                      className={cn(
+                        "ml-1.5 rounded px-1.5 py-0.2 text-[10px] font-semibold",
+                        active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600",
+                      )}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </Button>
+              )
+            })}
+          </div>
+
+          {/* Employee Shift Partners Banner (shown in Employee mode on My Shifts) */}
+          {mode === "employee" && tierFilter === "my_schedule" && !isLoading && (
+            <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2 text-xs font-semibold text-navy">
+                  <Users className="h-4 w-4 text-steel-blue shrink-0" />
+                  <span>Shift Partners in {employeeDeptLabel}</span>
+                </div>
+                {employeePartnerships.todayPartners.length > 0 ? (
+                  <p className="text-xs text-slate-700">
+                    <strong>Today ({todayIso}):</strong> Partnered with{" "}
+                    {employeePartnerships.todayPartners.map((p) => p.employeeName).join(", ")}.
+                  </p>
+                ) : employeePartnerships.upcomingDays.length > 0 ? (
+                  <p className="text-xs text-slate-700">
+                    <strong>Next partnered shift ({employeePartnerships.upcomingDays[0].date}):</strong>{" "}
+                    {SHIFT_TYPE_CONFIG[employeePartnerships.upcomingDays[0].myShift.shiftType]?.label} with{" "}
+                    {employeePartnerships.upcomingDays[0].partners.map((p) => p.employeeName).join(", ")}.
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    {staffDirectory.length > 1
+                      ? `${staffDirectory.length - 1} teammate${staffDirectory.length - 1 === 1 ? "" : "s"} in ${employeeDeptLabel} have published shifts this period. Switch to the Department Roster tab to view everyone's schedule side-by-side.`
+                      : `No other ${employeeDeptLabel} shift schedules have been published yet. Teammates will appear automatically when your Department Head publishes shifts.`}
+                  </p>
+                )}
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="shrink-0 bg-white border-steel-blue/40 text-navy hover:bg-blue-50 text-xs"
+                onClick={() => setTierFilter("dept_roster")}
+              >
+                <Users className="h-3.5 w-3.5 mr-1.5 text-steel-blue" />
+                View Full Department Roster
+              </Button>
+            </div>
+          )}
+
+          {/* Month Navigation + Track / Dept / Search Filters */}
           <div className="flex flex-col xl:flex-row gap-3 xl:items-center justify-between">
             <div className="flex flex-wrap items-center gap-2">
               {viewMode === "calendar" ? (
@@ -788,7 +1191,7 @@ export function ShiftRosterCalendar({
                 </div>
               )}
 
-              {canPublish && (
+              {canReadEnterpriseRosters && tierFilter !== "my_schedule" && (
                 <div className="inline-flex rounded-md border bg-slate-50 p-0.5">
                   <Button
                     type="button"
@@ -797,7 +1200,7 @@ export function ShiftRosterCalendar({
                     className={cn("h-7 px-2.5 text-xs", trackFilter === "all" && "bg-navy text-white")}
                     onClick={() => setTrackFilter("all")}
                   >
-                    All Staff
+                    All Tracks
                   </Button>
                   <Button
                     type="button"
@@ -822,13 +1225,13 @@ export function ShiftRosterCalendar({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {canPublish && !deptScope && availableDepartments.length > 1 && (
+              {canReadEnterpriseRosters && tierFilter !== "my_schedule" && !deptScope && availableDepartments.length > 1 && (
                 <Select value={deptFilter} onValueChange={setDeptFilter}>
-                  <SelectTrigger className="h-9 w-[190px] text-xs">
+                  <SelectTrigger className="h-9 w-[200px] text-xs">
                     <SelectValue placeholder="All Departments" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All Departments</SelectItem>
+                    <SelectItem value="all">All Departments ({availableDepartments.length})</SelectItem>
                     {availableDepartments.map((d) => (
                       <SelectItem key={d} value={d}>
                         {d}
@@ -837,7 +1240,7 @@ export function ShiftRosterCalendar({
                   </SelectContent>
                 </Select>
               )}
-              {canPublish && (
+              {tierFilter !== "my_schedule" && (
                 <div className="relative w-full sm:w-56">
                   <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
                   <Input
@@ -909,8 +1312,8 @@ export function ShiftRosterCalendar({
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
               Loading monthly shift roster...
             </div>
-          ) : viewMode === "calendar" && mode === "employee" && staffDirectory[0] ? (
-            /* Employee Personal 7-Column Monthly Calendar */
+          ) : showPersonalCalendarView && currentUserEntry ? (
+            /* Personal 7-Column Monthly Calendar ("My Shifts" for any role) */
             <div className="rounded-lg border overflow-hidden">
               <div className="grid grid-cols-7 bg-slate-100 border-b text-center text-xs font-semibold text-navy">
                 {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((dayName, idx) => (
@@ -920,29 +1323,37 @@ export function ShiftRosterCalendar({
                 ))}
               </div>
               <div className="grid grid-cols-7 divide-x divide-y bg-white">
-                {employeeCalendarGrid.map((slot, idx) => {
+                {personalCalendarGrid.map((slot, idx) => {
                   if (!slot.isoDate) {
-                    return <div key={`empty-${idx}`} className="min-h-[84px] bg-slate-50/50" />
+                    return <div key={`empty-${idx}`} className="min-h-[88px] bg-slate-50/50" />
                   }
-                  const me = staffDirectory[0]
-                  const uid = me.uid || me.id
+                  const uid = currentUserEntry.uid || currentUserEntry.id
                   const rosterEntry = rosterByUserDate.get(`${uid}__${slot.isoDate}`) || null
                   const leaveEntry = leaveByUserDate.get(`${uid}__${slot.isoDate}`) || null
                   const resolved = resolveUserDaySchedule({
-                    user: me,
+                    user: currentUserEntry,
                     isoDate: slot.isoDate,
                     rosterEntry,
                     leaveEntry,
                   })
                   const isToday = slot.isoDate === todayIso
+                  const dayPartners = (partnersByDate.get(slot.isoDate) || []).filter((p) =>
+                    rosterEntry ? p.shiftType === rosterEntry.shiftType : true,
+                  )
                   return (
                     <div
                       key={slot.isoDate}
+                      onClick={() => {
+                        if (canPublish) {
+                          openCellEditor(currentUserEntry, slot.isoDate!, rosterEntry)
+                        }
+                      }}
                       className={cn(
-                        "min-h-[88px] p-2 flex flex-col justify-between transition-colors",
+                        "min-h-[92px] p-2 flex flex-col justify-between transition-colors",
                         resolved.isWeekend && "bg-slate-50/80",
                         resolved.holidayName && "bg-purple-50/40",
                         isToday && "ring-2 ring-inset ring-steel-blue bg-blue-50/30",
+                        canPublish && "cursor-pointer hover:bg-blue-50/40",
                       )}
                     >
                       <div className="flex items-center justify-between gap-1">
@@ -974,6 +1385,14 @@ export function ShiftRosterCalendar({
                             {resolved.rosterEntry.startTime}–{resolved.rosterEntry.endTime}
                           </p>
                         )}
+                        {mode === "employee" && resolved.meta.isWorkingShift && dayPartners.length > 0 && (
+                          <p
+                            className="text-[9px] text-steel-blue font-medium truncate"
+                            title={`Shift partners: ${dayPartners.map((p) => p.employeeName).join(", ")}`}
+                          >
+                            +{dayPartners.length} partner{dayPartners.length === 1 ? "" : "s"}
+                          </p>
+                        )}
                         {resolved.holidayName && (
                           <p className="text-[9px] text-purple-800 truncate" title={resolved.holidayName}>
                             {resolved.holidayName}
@@ -985,150 +1404,184 @@ export function ShiftRosterCalendar({
                 })}
               </div>
             </div>
-          ) : viewMode === "calendar" ? (
-            /* Supervisor / HR / Admin Color-Coded Monthly Matrix (Staff x Days) */
+          ) : showMatrixView ? (
+            /* Hierarchical Color-Coded Monthly Matrix (Staff x Days) */
             visibleStaff.length === 0 ? (
               <div className="rounded-lg border border-dashed py-12 text-center text-sm text-muted-foreground">
-                No staff match your current department or schedule track filter.
+                No staff match your current hierarchy tier, department, or schedule track filter.
               </div>
             ) : (
-              <div className="rounded-lg border overflow-x-auto bg-white">
-                <table className="w-full border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-100 border-b">
-                      <th className="sticky left-0 z-20 bg-slate-100 border-r px-3 py-2 text-left font-semibold text-navy min-w-[205px]">
-                        Staff Member &amp; Track
-                      </th>
-                      {monthDays.map((iso) => {
-                        const dt = new Date(`${iso}T00:00:00Z`)
-                        const dow = dt.getUTCDay()
-                        const weekend = dow === 0 || dow === 6
-                        const holidayName = getGhanaPublicHolidayName(iso)
-                        const isToday = iso === todayIso
-                        return (
-                          <th
-                            key={iso}
-                            title={holidayName ? `${iso} — Ghana Public Holiday: ${holidayName}` : iso}
-                            className={cn(
-                              "px-1 py-1.5 text-center border-r last:border-r-0 min-w-[38px] font-medium",
-                              weekend && "bg-slate-200/75 text-slate-700",
-                              holidayName && "bg-purple-100/80 text-purple-900",
-                              isToday && "bg-steel-blue text-white",
-                            )}
-                          >
-                            <div className="text-[10px] leading-tight opacity-80">{WEEKDAY_SHORT[dow]}</div>
-                            <div className="font-bold leading-tight">{Number(iso.slice(8))}</div>
-                            {holidayName && (
-                              <div
-                                className={cn(
-                                  "text-[8px] font-extrabold tracking-tight leading-none mt-0.5",
-                                  isToday ? "text-yellow-200" : "text-purple-800",
-                                )}
-                              >
-                                PH
-                              </div>
-                            )}
-                          </th>
-                        )
-                      })}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {visibleStaff.map((staff) => {
-                      const uid = staff.uid || staff.id
-                      const isField = isFieldShiftDepartment(staff.department)
-                      return (
-                        <tr key={uid} className="hover:bg-slate-50/60">
-                          <td className="sticky left-0 z-10 bg-white border-r px-3 py-2 align-middle">
-                            <div className="font-semibold text-navy truncate max-w-[190px]" title={staff.name}>
-                              {staff.name}
-                            </div>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              <span className="text-[10px] text-muted-foreground truncate max-w-[115px]" title={staff.department}>
-                                {staff.department}
-                              </span>
-                              <span
-                                className={cn(
-                                  "rounded px-1 py-0.2 text-[9px] font-semibold border shrink-0",
-                                  isField
-                                    ? "bg-teal-50 text-teal-800 border-teal-200"
-                                    : "bg-slate-100 text-slate-600 border-slate-200",
-                                )}
-                              >
-                                {isField ? "24/7 Field" : "Mon–Fri"}
-                              </span>
-                            </div>
-                          </td>
-                          {monthDays.map((iso) => {
-                            const rosterEntry = rosterByUserDate.get(`${uid}__${iso}`) || null
-                            const leaveEntry = leaveByUserDate.get(`${uid}__${iso}`) || null
-                            const resolved = resolveUserDaySchedule({
-                              user: staff,
-                              isoDate: iso,
-                              rosterEntry,
-                              leaveEntry,
-                            })
-                            const isToday = iso === todayIso
-                            const tooltipParts = [
-                              `${staff.name} (${iso})`,
-                              `${resolved.meta.label} [${resolved.code}]`,
-                              resolved.rosterEntry
-                                ? `Published: ${resolved.rosterEntry.startTime}–${resolved.rosterEntry.endTime} @ ${resolved.rosterEntry.location}`
-                                : resolved.source === "default_office"
-                                  ? "Default Mon–Fri Office Schedule"
-                                  : resolved.source === "unscheduled_field"
-                                    ? "Regular Weekday Field Duty (click to assign specific shift)"
-                                    : resolved.source === "weekend_off"
-                                      ? "Weekend Rest (Off-Duty)"
-                                      : "",
-                              resolved.holidayName
-                                ? resolved.isPublicHolidayDuty
-                                  ? `Ghana Public Holiday (${resolved.holidayName}) — Holiday Duty Scheduled`
-                                  : `Ghana Public Holiday: ${resolved.holidayName}`
-                                : "",
-                            ].filter(Boolean)
-
-                            return (
-                              <td
-                                key={iso}
-                                className={cn(
-                                  "p-0.5 text-center border-r last:border-r-0 align-middle",
-                                  resolved.isWeekend && "bg-slate-100/70",
-                                  resolved.holidayName && "bg-purple-50/50",
-                                  isToday && "bg-blue-50/70",
-                                )}
-                              >
-                                <button
-                                  type="button"
-                                  disabled={!canPublish}
-                                  title={tooltipParts.join("\n")}
-                                  onClick={() => openCellEditor(staff, iso, rosterEntry)}
+              <div className="space-y-2.5">
+                <div className="rounded-lg border overflow-x-auto bg-white">
+                  <table className="w-full border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-100 border-b">
+                        <th className="sticky left-0 z-20 bg-slate-100 border-r px-3 py-2 text-left font-semibold text-navy min-w-[230px]">
+                          Staff Member · Tier &amp; Track
+                        </th>
+                        {monthDays.map((iso) => {
+                          const dt = new Date(`${iso}T00:00:00Z`)
+                          const dow = dt.getUTCDay()
+                          const weekend = dow === 0 || dow === 6
+                          const holidayName = getGhanaPublicHolidayName(iso)
+                          const isToday = iso === todayIso
+                          return (
+                            <th
+                              key={iso}
+                              title={holidayName ? `${iso} — Ghana Public Holiday: ${holidayName}` : iso}
+                              className={cn(
+                                "px-1 py-1.5 text-center border-r last:border-r-0 min-w-[38px] font-medium",
+                                weekend && "bg-slate-200/75 text-slate-700",
+                                holidayName && "bg-purple-100/80 text-purple-900",
+                                isToday && "bg-steel-blue text-white",
+                              )}
+                            >
+                              <div className="text-[10px] leading-tight opacity-80">{WEEKDAY_SHORT[dow]}</div>
+                              <div className="font-bold leading-tight">{Number(iso.slice(8))}</div>
+                              {holidayName && (
+                                <div
                                   className={cn(
-                                    "relative w-full h-8 rounded border font-mono text-[10px] font-bold transition-all flex items-center justify-center",
-                                    resolved.meta.cellClass,
-                                    resolved.source !== "roster" &&
-                                      resolved.source !== "leave" &&
-                                      resolved.source !== "public_holiday" &&
-                                      "border-dashed opacity-75",
-                                    canPublish && "cursor-pointer",
+                                    "text-[8px] font-extrabold tracking-tight leading-none mt-0.5",
+                                    isToday ? "text-yellow-200" : "text-purple-800",
                                   )}
                                 >
-                                  <span>{resolved.code}</span>
-                                  {resolved.isPublicHolidayDuty && (
-                                    <span
-                                      className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-purple-600 ring-1 ring-white"
-                                      aria-label="Ghana Public Holiday Duty"
-                                    />
+                                  PH
+                                </div>
+                              )}
+                            </th>
+                          )
+                        })}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {visibleStaff.map((staff) => {
+                        const uid = staff.uid || staff.id
+                        const isMe = Boolean(profile && (uid === profile.uid || staff.id === profile.uid))
+                        const isField = isFieldShiftDepartment(staff.department)
+                        const roleBadge = ROLE_BADGE_META[staff.role] || ROLE_BADGE_META.employee
+                        return (
+                          <tr key={uid} className={cn("hover:bg-slate-50/60", isMe && "bg-blue-50/35")}>
+                            <td
+                              className={cn(
+                                "sticky left-0 z-10 border-r px-3 py-2 align-middle",
+                                isMe ? "bg-blue-50/95" : "bg-white",
+                              )}
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-semibold text-navy truncate max-w-[155px]" title={staff.name}>
+                                  {staff.name}
+                                </span>
+                                {isMe && (
+                                  <span className="rounded bg-steel-blue text-white px-1 py-0.2 text-[9px] font-semibold shrink-0">
+                                    You
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                                <span
+                                  className={cn(
+                                    "rounded px-1 py-0.2 text-[9px] font-semibold border shrink-0",
+                                    roleBadge.className,
                                   )}
-                                </button>
-                              </td>
-                            )
-                          })}
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
+                                >
+                                  {roleBadge.label}
+                                </span>
+                                <span
+                                  className="text-[10px] text-muted-foreground truncate max-w-[100px]"
+                                  title={staff.department}
+                                >
+                                  {staff.department}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "rounded px-1 py-0.2 text-[9px] font-semibold border shrink-0",
+                                    isField
+                                      ? "bg-teal-50 text-teal-800 border-teal-200"
+                                      : "bg-slate-100 text-slate-600 border-slate-200",
+                                  )}
+                                >
+                                  {isField ? "24/7" : "Mon–Fri"}
+                                </span>
+                              </div>
+                            </td>
+                            {monthDays.map((iso) => {
+                              const rosterEntry = rosterByUserDate.get(`${uid}__${iso}`) || null
+                              const leaveEntry = leaveByUserDate.get(`${uid}__${iso}`) || null
+                              const resolved = resolveUserDaySchedule({
+                                user: staff,
+                                isoDate: iso,
+                                rosterEntry,
+                                leaveEntry,
+                              })
+                              const isToday = iso === todayIso
+                              const tooltipParts = [
+                                `${staff.name} (${iso})`,
+                                `${resolved.meta.label} [${resolved.code}]`,
+                                resolved.rosterEntry
+                                  ? `Published: ${resolved.rosterEntry.startTime}–${resolved.rosterEntry.endTime} @ ${resolved.rosterEntry.location}`
+                                  : resolved.source === "default_office"
+                                    ? "Default Mon–Fri Office Schedule"
+                                    : resolved.source === "unscheduled_field"
+                                      ? "Regular Weekday Field Duty"
+                                      : resolved.source === "weekend_off"
+                                        ? "Weekend Rest (Off-Duty)"
+                                        : "",
+                                resolved.holidayName
+                                  ? resolved.isPublicHolidayDuty
+                                    ? `Ghana Public Holiday (${resolved.holidayName}) — Holiday Duty Scheduled`
+                                    : `Ghana Public Holiday: ${resolved.holidayName}`
+                                  : "",
+                              ].filter(Boolean)
+
+                              return (
+                                <td
+                                  key={iso}
+                                  className={cn(
+                                    "p-0.5 text-center border-r last:border-r-0 align-middle",
+                                    resolved.isWeekend && "bg-slate-100/70",
+                                    resolved.holidayName && "bg-purple-50/50",
+                                    isToday && "bg-blue-50/70",
+                                  )}
+                                >
+                                  <button
+                                    type="button"
+                                    disabled={!canPublish}
+                                    title={tooltipParts.join("\n")}
+                                    onClick={() => openCellEditor(staff, iso, rosterEntry)}
+                                    className={cn(
+                                      "relative w-full h-8 rounded border font-mono text-[10px] font-bold transition-all flex items-center justify-center",
+                                      resolved.meta.cellClass,
+                                      resolved.source !== "roster" &&
+                                        resolved.source !== "leave" &&
+                                        resolved.source !== "public_holiday" &&
+                                        "border-dashed opacity-75",
+                                      canPublish && "cursor-pointer",
+                                    )}
+                                  >
+                                    <span>{resolved.code}</span>
+                                    {resolved.isPublicHolidayDuty && (
+                                      <span
+                                        className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-purple-600 ring-1 ring-white"
+                                        aria-label="Ghana Public Holiday Duty"
+                                      />
+                                    )}
+                                  </button>
+                                </td>
+                              )
+                            })}
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {mode === "employee" && visibleStaff.length <= 1 && (
+                  <p className="text-xs text-muted-foreground px-1">
+                    Only your schedule is shown right now. Other {employeeDeptLabel} teammates will appear in this
+                    read-only roster automatically once your Department Head publishes or auto-fills their shifts.
+                  </p>
+                )}
               </div>
             )
           ) : /* Classic List View */
@@ -1136,7 +1589,7 @@ export function ShiftRosterCalendar({
             <div className="rounded-lg border border-dashed py-12 text-center text-sm text-muted-foreground">
               {canPublish
                 ? "No published shift overrides for this filter. Switch to Calendar view or click Assign Shift."
-                : "No upcoming shifts have been published to your roster yet."}
+                : "No published shift entries match this filter yet."}
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -1144,6 +1597,7 @@ export function ShiftRosterCalendar({
                 const typeInfo = SHIFT_TYPE_CONFIG[entry.shiftType] || SHIFT_TYPE_CONFIG.day_office
                 const isToday = entry.shiftDate === todayIso
                 const holidayName = getGhanaPublicHolidayName(entry.shiftDate)
+                const isMe = Boolean(profile && entry.employeeId === profile.uid)
                 return (
                   <div
                     key={entry.id}
@@ -1170,7 +1624,14 @@ export function ShiftRosterCalendar({
                           {entry.department}
                         </Badge>
                       </div>
-                      <p className="font-semibold text-sm text-navy">{entry.employeeName}</p>
+                      <p className="font-semibold text-sm text-navy flex items-center gap-1.5">
+                        <span>{entry.employeeName}</span>
+                        {isMe && (
+                          <span className="rounded bg-steel-blue text-white px-1.5 py-0.2 text-[10px] font-medium">
+                            You
+                          </span>
+                        )}
+                      </p>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3.5 w-3.5 text-steel-blue" />
@@ -1219,28 +1680,29 @@ export function ShiftRosterCalendar({
 
           {selectedDateHoliday && (
             <div className="rounded-md border border-purple-200 bg-purple-50 px-3 py-2 text-xs text-purple-900">
-              <strong>Ghana Public Holiday ({selectedDateHoliday}):</strong> Office workers automatically have this day off (PH). Publishing a working shift here schedules holiday duty for field/essential coverage.
+              <strong>Ghana Public Holiday ({selectedDateHoliday}):</strong> Office workers automatically have this day
+              off (PH). Publishing a working shift here schedules holiday duty for field/essential coverage.
             </div>
           )}
 
-          <form onSubmit={(e) => void handleSaveShiftCell(e)} className="space-y-4">
-            <div className="space-y-1.5">
+          <form onSubmit={(e) => void handleSaveShiftCell(e)} className="space-y-3">
+            <div className="space-y-1.5 min-w-0">
               <Label>Staff Member</Label>
               <Select value={employeeId} onValueChange={setEmployeeId} disabled={Boolean(editingExistingEntry)}>
-                <SelectTrigger>
+                <SelectTrigger className="w-full">
                   <SelectValue placeholder="Choose employee" />
                 </SelectTrigger>
                 <SelectContent>
                   {staffDirectory.map((u) => (
                     <SelectItem key={u.uid || u.id} value={u.uid || u.id}>
-                      {u.name} · {u.department}
+                      {u.name} · {(ROLE_BADGE_META[u.role] || ROLE_BADGE_META.employee).label} · {u.department}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5 min-w-0">
                 <Label htmlFor="rstDate">Shift Date</Label>
                 <Input
                   id="rstDate"
@@ -1250,10 +1712,10 @@ export function ShiftRosterCalendar({
                   required
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 min-w-0">
                 <Label>Shift Type</Label>
                 <Select value={shiftType} onValueChange={(v) => handleShiftTypeSelect(v as ShiftRosterType)}>
-                  <SelectTrigger>
+                  <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1267,8 +1729,8 @@ export function ShiftRosterCalendar({
                 </Select>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5 min-w-0">
                 <Label htmlFor="rstStart">Start Time</Label>
                 <Input
                   id="rstStart"
@@ -1278,7 +1740,7 @@ export function ShiftRosterCalendar({
                   required
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 min-w-0">
                 <Label htmlFor="rstEnd">End Time</Label>
                 <Input
                   id="rstEnd"
@@ -1289,7 +1751,7 @@ export function ShiftRosterCalendar({
                 />
               </div>
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <Label htmlFor="rstLoc">Assigned Duty Station / Site</Label>
               <Input
                 id="rstLoc"
@@ -1299,7 +1761,7 @@ export function ShiftRosterCalendar({
                 required
               />
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <Label htmlFor="rstNotes">Shift Instructions (Optional)</Label>
               <Textarea
                 id="rstNotes"
@@ -1309,7 +1771,7 @@ export function ShiftRosterCalendar({
                 onChange={(e) => setNotes(e.target.value)}
               />
             </div>
-            <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2">
+            <DialogFooter className="pt-1 sm:justify-between">
               {editingExistingEntry ? (
                 <Button
                   type="button"
@@ -1322,9 +1784,9 @@ export function ShiftRosterCalendar({
                   Clear Override
                 </Button>
               ) : (
-                <div />
+                <div className="hidden sm:block" />
               )}
-              <div className="flex gap-2 justify-end">
+              <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
                 <Button type="button" variant="outline" onClick={() => setEditorOpen(false)}>
                   Cancel
                 </Button>
@@ -1346,29 +1808,30 @@ export function ShiftRosterCalendar({
               Auto-Fill Shift Rotation Pattern
             </DialogTitle>
             <DialogDescription>
-              Quickly populate multi-day shift cycles for field crews or office staff. Field rotations automatically carry through weekends and Ghana Public Holidays.
+              Quickly populate multi-day shift cycles for field crews or office staff. Field rotations automatically
+              carry through weekends and Ghana Public Holidays.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={(e) => void handleAutoFillRotation(e)} className="space-y-4">
-            <div className="space-y-1.5">
+          <form onSubmit={(e) => void handleAutoFillRotation(e)} className="space-y-3">
+            <div className="space-y-1.5 min-w-0">
               <Label>Staff Member</Label>
               <Select value={rotationEmployeeId} onValueChange={setRotationEmployeeId}>
-                <SelectTrigger>
+                <SelectTrigger className="w-full">
                   <SelectValue placeholder="Choose staff member" />
                 </SelectTrigger>
                 <SelectContent>
                   {staffDirectory.map((u) => (
                     <SelectItem key={u.uid || u.id} value={u.uid || u.id}>
-                      {u.name} · {u.department}
+                      {u.name} · {(ROLE_BADGE_META[u.role] || ROLE_BADGE_META.employee).label} · {u.department}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <Label>Rotation Pattern</Label>
               <Select value={rotationPreset} onValueChange={(v) => setRotationPreset(v as RotationPreset)}>
-                <SelectTrigger>
+                <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1384,8 +1847,8 @@ export function ShiftRosterCalendar({
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5 min-w-0">
                 <Label htmlFor="rotStart">Start Date</Label>
                 <Input
                   id="rotStart"
@@ -1395,10 +1858,10 @@ export function ShiftRosterCalendar({
                   required
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 min-w-0">
                 <Label htmlFor="rotDays">Number of Days</Label>
                 <Select value={rotationDays} onValueChange={setRotationDays}>
-                  <SelectTrigger id="rotDays">
+                  <SelectTrigger id="rotDays" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1409,7 +1872,7 @@ export function ShiftRosterCalendar({
                 </Select>
               </div>
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <Label htmlFor="rotLoc">Primary Duty Station</Label>
               <Input
                 id="rotLoc"
@@ -1418,7 +1881,7 @@ export function ShiftRosterCalendar({
                 required
               />
             </div>
-            <DialogFooter>
+            <DialogFooter className="pt-1">
               <Button type="button" variant="outline" onClick={() => setRotationOpen(false)}>
                 Cancel
               </Button>

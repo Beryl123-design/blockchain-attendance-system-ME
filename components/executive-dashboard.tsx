@@ -22,6 +22,7 @@ import {
   Briefcase,
   Crown,
   CalendarPlus,
+  CalendarRange,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -37,6 +38,7 @@ import { ReportIssueForm } from "@/components/report-issue-form"
 import { AuditExceptionsPanel } from "@/components/audit-exceptions-panel"
 import { ExpenseClaimsPanel } from "@/components/expense-claims-panel"
 import { WorkOrdersPanel } from "@/components/work-orders-panel"
+import { ShiftRosterPanel } from "@/components/office-operations-panel"
 import { AnalyticsDashboard } from "@/components/analytics-dashboard"
 import { AttendanceReport } from "@/components/attendance-report"
 import { TimeTracking } from "@/components/time-tracking"
@@ -302,6 +304,11 @@ export function ExecutiveDashboard() {
       items.push({ id: "finance-oversight", label: "Finance & Claims", icon: Receipt })
       items.push({ id: "analytics", label: "Analytics", icon: BarChart })
     }
+    items.push({
+      id: "roster",
+      label: isMD ? "Shift Roster" : "Directorate Roster",
+      icon: CalendarRange,
+    })
     items.push({ id: "reports", label: "Attendance Reports", icon: FileText })
     if (!isMD) {
       items.push({ id: "my-leave", label: "My Leave", icon: CalendarPlus })
@@ -956,6 +963,15 @@ export function ExecutiveDashboard() {
           )}
 
           {activeTab === "analytics" && isMD && <AnalyticsDashboard />}
+
+          {activeTab === "roster" && (
+            <ShiftRosterPanel
+              mode={isMD ? "md" : "director"}
+              supervisedDepartments={isMD ? undefined : supervisedDepts}
+              teamMembers={isMD ? users : directorateStaff}
+              onChanged={loadData}
+            />
+          )}
 
           {activeTab === "reports" && (
             <AttendanceReport allowedUserIds={isMD ? undefined : directorateUserIds} />

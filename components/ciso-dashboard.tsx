@@ -22,6 +22,7 @@ import {
   Loader2,
   Lock,
   Building2,
+  CalendarRange,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -36,6 +37,7 @@ import { IssuesList } from "@/components/issues-list"
 import { ReportIssueForm } from "@/components/report-issue-form"
 import { ManageBulletins } from "@/components/manage-bulletins"
 import { AuditExceptionsPanel } from "@/components/audit-exceptions-panel"
+import { ShiftRosterPanel } from "@/components/office-operations-panel"
 import { LeaveForm } from "@/components/leave-form"
 import { TimeTracking } from "@/components/time-tracking"
 import { AttendanceHistory } from "@/components/attendance-history"
@@ -329,6 +331,7 @@ export function CISODashboard() {
       label: openExceptionsCount > 0 ? `Compliance Findings (${openExceptionsCount})` : "Compliance Findings",
       icon: FileWarning,
     },
+    { id: "roster", label: "Shift Roster", icon: CalendarRange },
     { id: "my-leave", label: "My Leave", icon: Calendar },
     { id: "my-attendance", label: "My Attendance", icon: History },
     { id: "profile", label: "Profile", icon: UserIcon },
@@ -927,6 +930,10 @@ export function CISODashboard() {
 
           {activeTab === "exceptions" && (
             <AuditExceptionsPanel mode="auditor" onChanged={loadData} />
+          )}
+
+          {activeTab === "roster" && (
+            <ShiftRosterPanel mode="ciso" teamMembers={users} onChanged={loadData} />
           )}
 
           {activeTab === "my-leave" && (
