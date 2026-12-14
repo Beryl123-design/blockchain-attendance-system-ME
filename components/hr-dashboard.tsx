@@ -51,6 +51,7 @@ import {
   getAttendanceRecords,
   getLeaveApplications,
   getOfficeRequisitions,
+  getShiftRosters,
   getAuditExceptions,
   getAuditLogs,
   createAuditLog,
@@ -58,10 +59,12 @@ import {
   type AttendanceRecord,
   type LeaveApplication,
   type OfficeRequisitionRecord,
+  type ShiftRosterRecord,
   type AuditExceptionRecord,
   type AuditLogRecord,
 } from "@/lib/api-client"
 import { departmentsMatch } from "@/lib/departments"
+import { computeDayAttendanceSummary } from "@/lib/shift-schedule"
 
 export function HRDashboard() {
   const { profile, signOutUser } = useAuth()
@@ -69,6 +72,7 @@ export function HRDashboard() {
   const [users, setUsers] = useState<AppUser[]>([])
   const [todayAttendance, setTodayAttendance] = useState<AttendanceRecord[]>([])
   const [leaveApplications, setLeaveApplications] = useState<LeaveApplication[]>([])
+  const [shiftRosters, setShiftRosters] = useState<ShiftRosterRecord[]>([])
   const [pendingRequisitionsCount, setPendingRequisitionsCount] = useState(0)
   const [openAuditFindingsCount, setOpenAuditFindingsCount] = useState(0)
   const [recentActivities, setRecentActivities] = useState<AuditLogRecord[]>([])
@@ -82,17 +86,20 @@ export function HRDashboard() {
     if (!profile) return
     setIsRefreshing(true)
     try {
-      const [usersData, attendanceRes, leavesRes, requisitionsData, auditData, logsData] = await Promise.all([
-        getUsers(profile),
-        getAttendanceRecords({ allUsers: true, date: today }),
-        getLeaveApplications({ allUsers: true }),
-        getOfficeRequisitions({ allUsers: true }).catch(() => [] as OfficeRequisitionRecord[]),
-        getAuditExceptions().catch(() => [] as AuditExceptionRecord[]),
-        getAuditLogs({ allUsers: true, max: 20 }),
-      ])
+      const [usersData, attendanceRes, leavesRes, requisitionsData, shiftRostersData, auditData, logsData] =
+        await Promise.all([
+          getUsers(profile),
+          getAttendanceRecords({ allUsers: true, date: today }),
+          getLeaveApplications({ allUsers: true }),
+          getOfficeRequisitions({ allUsers: true }).catch(() => [] as OfficeRequisitionRecord[]),
+          getShiftRosters({ allUsers: true }).catch(() => [] as ShiftRosterRecord[]),
+          getAuditExceptions().catch(() => [] as AuditExceptionRecord[]),
+          getAuditLogs({ allUsers: true, max: 20 }),
+        ])
       setUsers(usersData)
       setTodayAttendance(attendanceRes.records)
       setLeaveApplications(leavesRes.applications)
+      setShiftRosters(shiftRostersData)
       setPendingRequisitionsCount(
         requisitionsData.filter(
           (r) =>
@@ -142,10 +149,18 @@ export function HRDashboard() {
   }
 
   const pendingLeaves = leaveApplications.filter((l) => l.status === "pending")
+  const approvedLeaves = leaveApplications.filter((l) => l.status === "approved")
+  const todaySummary = computeDayAttendanceSummary({
+    users,
+    isoDate: today,
+    attendanceRecords: todayAttendance,
+    approvedLeaves,
+    shiftRosters,
+  })
   const presentUserIds = new Set(todayAttendance.map((r) => r.userId))
-  const totalEmployees = users.length
-  const presentCount = presentUserIds.size
-  const attendanceRate = totalEmployees > 0 ? Math.round((presentCount / totalEmployees) * 100) : 0
+  const totalEmployees = todaySummary.totalStaff
+  const presentCount = todaySummary.presentCount
+  const attendanceRate = todaySummary.attendanceRate
 
   // Compute live department attendance breakdown
   const departmentBreakdown = Array.from(
@@ -307,7 +322,12 @@ export function HRDashboard() {
                   <CardContent>
                     <div className="text-2xl font-bold text-green-600">{attendanceRate}%</div>
                     <p className="text-xs text-muted-foreground">
-                      {presentCount} of {totalEmployees} clocked in today
+                      {presentCount} of {todaySummary.expectedCount} expected on duty
+                      {todaySummary.holidayName
+                        ? ` (PH: ${todaySummary.holidayName})`
+                        : todaySummary.isWeekend
+                          ? " (Weekend)"
+                          : ""}
                     </p>
                   </CardContent>
                 </Card>

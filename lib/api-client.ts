@@ -440,7 +440,7 @@ export interface OfficeRequisitionRecord {
   updatedAt: string
 }
 
-export type ShiftRosterType = "day_office" | "field_duty" | "standby_callout" | "night_shift" | "off_duty"
+export type ShiftRosterType = "day_office" | "afternoon_shift" | "field_duty" | "standby_callout" | "night_shift" | "off_duty"
 
 export interface ShiftRosterRecord {
   id: string
@@ -2937,7 +2937,11 @@ export async function deleteOfficeRequisition(reqId: string): Promise<void> {
 function normalizeShiftRosterDoc(id: string, data: Record<string, any>): ShiftRosterRecord {
   const rawType = String(data.shiftType || "day_office")
   const shiftType: ShiftRosterType =
-    rawType === "field_duty" || rawType === "standby_callout" || rawType === "night_shift" || rawType === "off_duty"
+    rawType === "afternoon_shift" ||
+    rawType === "field_duty" ||
+    rawType === "standby_callout" ||
+    rawType === "night_shift" ||
+    rawType === "off_duty"
       ? rawType
       : "day_office"
   return {
@@ -2969,8 +2973,8 @@ export async function getShiftRosters(options?: {
   const path = "shiftRosters"
   try {
     const q = options?.allUsers
-      ? query(collection(getFirebaseDb(), path), limit(200))
-      : query(collection(getFirebaseDb(), path), where("employeeId", "==", options?.employeeId || uid), limit(100))
+      ? query(collection(getFirebaseDb(), path), limit(600))
+      : query(collection(getFirebaseDb(), path), where("employeeId", "==", options?.employeeId || uid), limit(120))
     const snap = await getDocs(q)
     return snap.docs
       .map((d) => normalizeShiftRosterDoc(d.id, d.data()))
@@ -3024,6 +3028,33 @@ export async function createShiftRoster(input: {
     return normalizeShiftRosterDoc(rosterId, { ...payload, createdAt: nowIso, updatedAt: nowIso })
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path)
+  }
+}
+
+export async function updateShiftRoster(
+  rosterId: string,
+  updates: {
+    shiftDate: string
+    shiftType: ShiftRosterType
+    startTime: string
+    endTime: string
+    location: string
+    notes?: string | null
+  },
+): Promise<void> {
+  const path = `shiftRosters/${rosterId}`
+  try {
+    await updateDoc(doc(getFirebaseDb(), "shiftRosters", rosterId), {
+      shiftDate: updates.shiftDate.slice(0, 10),
+      shiftType: updates.shiftType,
+      startTime: updates.startTime.trim().slice(0, 16) || "08:00",
+      endTime: updates.endTime.trim().slice(0, 16) || "17:00",
+      location: updates.location.trim().slice(0, 120) || "ECG Accra West (Avenor)",
+      notes: updates.notes?.trim() ? updates.notes.trim().slice(0, 400) : null,
+      updatedAt: serverTimestamp(),
+    })
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path)
   }
 }
 

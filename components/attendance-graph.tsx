@@ -3,13 +3,22 @@
 import { useEffect, useState } from "react"
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { format, subDays } from "date-fns"
-import { getAttendanceRecords, getUsers } from "@/lib/api-client"
+import {
+  getAttendanceRecords,
+  getLeaveApplications,
+  getShiftRosters,
+  getUsers,
+  type ShiftRosterRecord,
+} from "@/lib/api-client"
 import { useAuth } from "@/components/auth-provider"
+import { computeDayAttendanceSummary } from "@/lib/shift-schedule"
 
 export function AttendanceGraph() {
   const { profile } = useAuth()
   const [mounted, setMounted] = useState(false)
-  const [data, setData] = useState<Array<{ name: string; present: number; absent: number; late: number }>>([])
+  const [data, setData] = useState<
+    Array<{ name: string; present: number; absent: number; late: number; offHoliday: number }>
+  >([])
 
   useEffect(() => {
     setMounted(true)
@@ -21,28 +30,37 @@ export function AttendanceGraph() {
 
     ;(async () => {
       try {
-        const [users, attRes] = await Promise.all([
+        const [users, attRes, leaveRes, rosters] = await Promise.all([
           getUsers(profile),
           getAttendanceRecords({ allUsers: true }),
+          getLeaveApplications({ allUsers: true }),
+          getShiftRosters({ allUsers: true }).catch(() => [] as ShiftRosterRecord[]),
         ])
         if (!active) return
-        const total = users.length
+        const approvedLeaves = leaveRes.applications.filter((l) => l.status === "approved")
         const buckets = []
         const now = new Date()
         for (let i = 6; i >= 0; i--) {
           const day = subDays(now, i)
           const iso = format(day, "yyyy-MM-dd")
+          const summary = computeDayAttendanceSummary({
+            users,
+            isoDate: iso,
+            attendanceRecords: attRes.records,
+            approvedLeaves,
+            shiftRosters: rosters,
+          })
           const dayRecords = attRes.records.filter((r) => r.date === iso)
-          const present = new Set(dayRecords.map((r) => r.userId)).size
           const late = dayRecords.filter((r) => {
             const d = new Date(r.checkIn)
             return d.getHours() > 9 || (d.getHours() === 9 && d.getMinutes() > 15)
           }).length
           buckets.push({
-            name: format(day, "EEE"),
-            present,
+            name: summary.holidayName ? `${format(day, "EEE")} (PH)` : format(day, "EEE"),
+            present: summary.presentCount,
             late,
-            absent: Math.max(0, total - present),
+            absent: summary.absentCount,
+            offHoliday: summary.offDutyCount + summary.publicHolidayOffCount,
           })
         }
         setData(buckets)
@@ -71,6 +89,7 @@ export function AttendanceGraph() {
         <Bar dataKey="present" name="Present" fill="#4ade80" />
         <Bar dataKey="absent" name="Absent" fill="#f87171" />
         <Bar dataKey="late" name="Late" fill="#facc15" />
+        <Bar dataKey="offHoliday" name="Off / Holiday" fill="#94a3b8" />
       </BarChart>
     </ResponsiveContainer>
   )

@@ -83,6 +83,7 @@ import {
   getITRequests,
   getAuditExceptions,
   getOfficeRequisitions,
+  getShiftRosters,
   getAuditLogs,
   getSettings,
   saveSettings,
@@ -96,8 +97,10 @@ import {
   type ITRequestRecord,
   type AuditExceptionRecord,
   type OfficeRequisitionRecord,
+  type ShiftRosterRecord,
   type AuditLogRecord,
 } from "@/lib/api-client"
+import { computeDayAttendanceSummary } from "@/lib/shift-schedule"
 
 interface AdminSettings {
   workStartTime: string
@@ -159,6 +162,7 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
   const [workOrders, setWorkOrders] = useState<WorkOrderRecord[]>([])
   const [pendingCalloutsCount, setPendingCalloutsCount] = useState(0)
   const [leaveApplications, setLeaveApplications] = useState<LeaveApplication[]>([])
+  const [shiftRosters, setShiftRosters] = useState<ShiftRosterRecord[]>([])
   const [openIssuesCount, setOpenIssuesCount] = useState(0)
   const [openWorkOrdersCount, setOpenWorkOrdersCount] = useState(0)
   const [pendingClaimsCount, setPendingClaimsCount] = useState(0)
@@ -190,6 +194,7 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
         itRequestsData,
         auditExceptionsData,
         requisitionsData,
+        shiftRostersData,
         logsData,
         savedSettings,
       ] = await Promise.all([
@@ -204,6 +209,7 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
         getITRequests({ allUsers: true }).catch(() => [] as ITRequestRecord[]),
         getAuditExceptions().catch(() => [] as AuditExceptionRecord[]),
         getOfficeRequisitions({ allUsers: true }).catch(() => [] as OfficeRequisitionRecord[]),
+        getShiftRosters({ allUsers: true }).catch(() => [] as ShiftRosterRecord[]),
         getAuditLogs({ allUsers: true, max: 20 }),
         getSettings<AdminSettings>("admin", DEFAULT_ADMIN_SETTINGS),
       ])
@@ -212,6 +218,7 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
       setTodayAttendance(attendanceRes.records)
       setAllAttendance(allAttendanceRes.records)
       setWorkOrders(workOrdersData)
+      setShiftRosters(shiftRostersData)
       setPendingCalloutsCount(
         allAttendanceRes.records.filter(
           (r) => (Boolean(r.checkOut) || r.status === "out") && r.approvalStatus === "pending",
@@ -314,19 +321,25 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
     }
   }
 
-  const presentUserIds = new Set(todayAttendance.map((r) => r.userId))
   const activeLeavesToday = leaveApplications.filter(
     (l) => l.status === "approved" && l.startDate <= today && l.endDate >= today,
   )
-  const onLeaveUserIds = new Set(activeLeavesToday.map((l) => l.userId))
+  const todaySummary = computeDayAttendanceSummary({
+    users,
+    isoDate: today,
+    attendanceRecords: todayAttendance,
+    approvedLeaves: activeLeavesToday,
+    shiftRosters,
+  })
 
   const presentRecords = todayAttendance
-  const absentUsers = users.filter((u) => !presentUserIds.has(u.uid) && !presentUserIds.has(u.id) && !onLeaveUserIds.has(u.uid))
-  const totalEmployees = users.length
-  const presentCount = presentUserIds.size
-  const onLeaveCount = activeLeavesToday.length
-  const absentCount = Math.max(0, totalEmployees - presentCount - onLeaveCount)
-  const attendanceRate = totalEmployees > 0 ? Math.round((presentCount / totalEmployees) * 100) : 0
+  const absentUsers = todaySummary.absentUsers
+  const totalEmployees = todaySummary.totalStaff
+  const presentCount = todaySummary.presentCount
+  const onLeaveCount = todaySummary.leaveCount
+  const absentCount = todaySummary.absentCount
+  const offOrHolidayCount = todaySummary.offDutyCount + todaySummary.publicHolidayOffCount
+  const attendanceRate = todaySummary.attendanceRate
 
   const userName = profile?.name || "Administrator"
   const userEmail = profile?.email || ""
@@ -658,18 +671,24 @@ export function AdminDashboard({ onSwitchView }: AdminDashboardProps = {}) {
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold text-green-600">{presentCount}</div>
-                    <p className="text-xs text-muted-foreground">{attendanceRate}% attendance rate today</p>
+                    <p className="text-xs text-muted-foreground">
+                      {attendanceRate}% of {todaySummary.expectedCount} expected on duty
+                    </p>
                   </CardContent>
                 </Card>
 
                 <Card className="cursor-pointer hover:shadow-md transition-shadow" onClick={() => setShowEmployeeList("absent")}>
                   <CardHeader className="flex flex-row items-center justify-between pb-2">
-                    <CardTitle className="text-sm font-medium text-muted-foreground">Not Clocked In</CardTitle>
+                    <CardTitle className="text-sm font-medium text-muted-foreground">Absent (Expected)</CardTitle>
                     <UserX className="h-4 w-4 text-red-600" />
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold text-red-600">{absentCount}</div>
-                    <p className="text-xs text-muted-foreground">Click to view list</p>
+                    <p className="text-xs text-muted-foreground">
+                      {offOrHolidayCount > 0
+                        ? `${offOrHolidayCount} off-duty (${todaySummary.holidayName ? `PH: ${todaySummary.holidayName}` : todaySummary.isWeekend ? "Weekend" : "Roster OFF"})`
+                        : "Click to view list"}
+                    </p>
                   </CardContent>
                 </Card>
 

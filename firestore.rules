@@ -1296,7 +1296,7 @@ service cloud.firestore {
           && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120
           && data.employeeEmail is string && data.employeeEmail.size() <= 200
           && isValidDateString(data.shiftDate)
-          && data.shiftType in ['day_office', 'field_duty', 'standby_callout', 'night_shift', 'off_duty']
+          && data.shiftType in ['day_office', 'afternoon_shift', 'field_duty', 'standby_callout', 'night_shift', 'off_duty']
           && data.startTime is string && data.startTime.size() >= 1 && data.startTime.size() <= 16
           && data.endTime is string && data.endTime.size() >= 1 && data.endTime.size() <= 16
           && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
